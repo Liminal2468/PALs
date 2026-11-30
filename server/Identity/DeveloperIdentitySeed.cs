@@ -1,3 +1,4 @@
+using System.Net.Mail;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using MySqlConnector;
@@ -13,20 +14,27 @@ public static class DeveloperIdentitySeed
         string password,
         string role,
         IServiceProvider services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        bool allowExistingIdentity = true)
     {
         email = email.Trim().ToLowerInvariant();
         role = role.Trim().ToLowerInvariant();
         if (!AllowedRoles.Contains(role, StringComparer.Ordinal))
             throw new ArgumentException("Role must be developer, admin, tutor, or tutee.");
+        if (!MailAddress.TryCreate(email, out var parsedEmail)
+            || !parsedEmail.Address.Equals(email, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("A valid email address is required.");
         if (string.IsNullOrWhiteSpace(email) || string.IsNullOrEmpty(password))
             throw new ArgumentException("Email and password are required.");
 
         var userManager = services.GetRequiredService<UserManager<PalIdentityUser>>();
         var roleManager = services.GetRequiredService<RoleManager<PalIdentityRole>>();
+        var identityUser = await userManager.FindByEmailAsync(email);
+        if (identityUser is not null && !allowExistingIdentity)
+            throw new InvalidOperationException("An Identity account already exists for this email; refusing to reset its password.");
+
         var identityRole = await EnsureRoleAsync(role, roleManager);
         var palUserId = await EnsurePalUserAsync(email, configuration);
-        var identityUser = await userManager.FindByEmailAsync(email);
 
         if (identityUser is null)
         {

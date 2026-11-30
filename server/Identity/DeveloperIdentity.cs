@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using MySqlConnector;
@@ -7,6 +8,15 @@ namespace Palsys.Server.Identity;
 public sealed record DeveloperCredential(string Email, string Role, PalIdentityUser User)
 {
     public bool TwoFactorEnabled => User.TwoFactorEnabled;
+}
+
+public sealed record RegisteredDeveloperAccount(string Email, IReadOnlyList<string> Roles, bool HasPassword);
+
+public static class DeveloperRolePolicy
+{
+    public static bool IsPrivileged(ClaimsPrincipal principal) =>
+        principal.Identity?.IsAuthenticated == true
+        && (principal.IsInRole("admin") || principal.IsInRole("developer"));
 }
 
 public sealed class DeveloperIdentityStore
@@ -58,6 +68,25 @@ public sealed class DeveloperIdentityStore
         if (role is null || !await IsPalAccountActiveAsync(user.PalUserId, cancellationToken)) return null;
         if (!await roles.RoleExistsAsync(role)) return null;
         return new DeveloperCredential(user.Email ?? email.Trim().ToLowerInvariant(), role, user);
+    }
+
+    public async Task<IReadOnlyList<RegisteredDeveloperAccount>> ListPrivilegedAccountsAsync()
+    {
+        var developerUsers = await users.GetUsersInRoleAsync("developer");
+        var adminUsers = await users.GetUsersInRoleAsync("admin");
+        var accounts = developerUsers.Concat(adminUsers).DistinctBy(user => user.Id);
+        var result = new List<RegisteredDeveloperAccount>();
+        foreach (var user in accounts)
+        {
+            if (string.IsNullOrWhiteSpace(user.Email)) continue;
+            var roles = (await users.GetRolesAsync(user))
+                .Where(role => role is "admin" or "developer")
+                .OrderBy(role => role, StringComparer.Ordinal)
+                .ToArray();
+            result.Add(new RegisteredDeveloperAccount(user.Email, roles, !string.IsNullOrEmpty(user.PasswordHash)));
+        }
+
+        return result.OrderBy(account => account.Email, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     public async Task<PalIdentityUser?> FindAsync(string email) => await users.FindByEmailAsync(email.Trim());
