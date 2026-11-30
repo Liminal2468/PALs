@@ -59,6 +59,35 @@ returned without creating a connection. The legacy recommendation routes are
 compatibility aliases; see [`../server/API.md`](../server/API.md) for the full
 contract.
 
+## Install on Linux with systemd
+
+Install from a Release publish on a Linux host with the ASP.NET Core 10 runtime:
+
+```bash
+dotnet publish Mentos.Host.csproj -c Release -o publish
+sudo ./install.sh
+```
+
+On first install, the script creates the `pals` service account, versioned
+release directory, `/opt/pals/mentos/current` symlink, and `pals.service`. It
+prompts for the private DBSERV base URL and the shared HOST key without echoing
+the key. The key must match `HOST_SHARED_KEY` configured for DBSERV. Shared
+settings are written to `/opt/pals/mentos/config.yaml` and the root-only
+`/etc/pals/mentos.env`; existing settings are preserved on later installs.
+Each publish is installed as a new release, and the script checks
+`/api/v1/health` after restarting the service.
+
+Production requests are redirected to HTTPS. When TLS terminates at the local
+reverse proxy, it must overwrite `X-Forwarded-Proto` with the original client
+scheme; Mentos trusts that header only from loopback proxies. Verification and
+session cookies remain `Secure`.
+
+Put a TLS/private-network DBSERV origin in the config (for example, a Tailscale
+HTTPS name), not an internet-facing plaintext endpoint. To change the shared
+URL or key later, update the shared config/environment file and restart with
+`sudo systemctl restart pals.service`. The installer will not overwrite a
+different existing systemd unit; review that unit before updating it.
+
 ## Development login prototype
 
 The student login flow accepts school accounts matching the documented email
