@@ -1,0 +1,46 @@
+<div class="topbar">
+    <div>
+        <div class="topbar-title">Learning analytics</div>
+        <div class="topbar-sub">A snapshot of your peer-learning activity</div>
+    </div>
+    <div class="topbar-actions"><button class="btn-ghost" type="button" data-navigate="pages/sessions.html">View sessions</button></div>
+</div>
+
+<div class="sub-content">
+    <section class="analytics-intro panel">
+        <div>
+            <p class="page-eyebrow">Your progress</p>
+            <h1>Your learning snapshot</h1>
+            <p class="page-description">See the status of your sessions and the subjects you are exploring. Counts update when you change session activity.</p>
+        </div>
+        <span class="analytics-updated" data-analytics-updated>Local demo data</span>
+    </section>
+
+    <section class="stats-row analytics-stats" aria-label="Session activity summary">
+        <article class="stat"><div class="stat-label">Sessions tracked</div><div class="stat-val" data-analytics-stat="total">—</div><div class="stat-delta">Requests and sample sessions</div></article>
+        <article class="stat"><div class="stat-label">Upcoming</div><div class="stat-val" data-analytics-stat="upcoming">—</div><div class="stat-delta">Ready for your next study session</div></article>
+        <article class="stat"><div class="stat-label">Completed</div><div class="stat-val" data-analytics-stat="completed">—</div><div class="stat-delta">Sessions marked complete</div></article>
+        <article class="stat"><div class="stat-label">Pending requests</div><div class="stat-val" data-analytics-stat="requested">—</div><div class="stat-delta">Waiting for a response</div></article>
+    </section>
+
+    <div class="analytics-grid">
+        <section class="panel analytics-panel" aria-labelledby="statusTitle">
+            <div class="panel-heading"><div><h2 id="statusTitle">Session status</h2><p>How your tracked sessions are progressing.</p></div></div>
+            <div class="analytics-breakdown" data-analytics-status>
+                <div class="analytics-breakdown-row" data-analytics-row="upcoming"><div class="analytics-row-label"><span>Upcoming</span><strong data-analytics-count>0</strong></div><div class="analytics-track"><span class="analytics-fill upcoming-fill" data-analytics-bar></span></div></div>
+                <div class="analytics-breakdown-row" data-analytics-row="requested"><div class="analytics-row-label"><span>Pending requests</span><strong data-analytics-count>0</strong></div><div class="analytics-track"><span class="analytics-fill requested-fill" data-analytics-bar></span></div></div>
+                <div class="analytics-breakdown-row" data-analytics-row="completed"><div class="analytics-row-label"><span>Completed</span><strong data-analytics-count>0</strong></div><div class="analytics-track"><span class="analytics-fill completed-fill" data-analytics-bar></span></div></div>
+                <div class="analytics-breakdown-row" data-analytics-row="cancelled"><div class="analytics-row-label"><span>Cancelled</span><strong data-analytics-count>0</strong></div><div class="analytics-track"><span class="analytics-fill cancelled-fill" data-analytics-bar></span></div></div>
+            </div>
+        </section>
+
+        <section class="panel analytics-panel" aria-labelledby="subjectsTitle">
+            <div class="panel-heading"><div><h2 id="subjectsTitle">Subjects in your sessions</h2><p>Based on your saved and sample session records.</p></div></div>
+            <div class="analytics-subjects" data-analytics-subjects aria-live="polite"></div>
+            <p class="empty-state analytics-empty" data-analytics-empty hidden>No session subjects to show yet. Request a session to start building your snapshot.</p>
+        </section>
+    </div>
+
+    <p class="demo-note analytics-note">This snapshot uses local browser data and sample sessions. PALs does not track study hours or send this activity to your school account.</p>
+    <p class="help-error" data-analytics-error role="alert" hidden></p>
+</div>
