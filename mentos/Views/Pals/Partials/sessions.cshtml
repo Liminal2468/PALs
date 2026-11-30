@@ -23,6 +23,29 @@
         <article class="stat"><div class="stat-label">Cancelled</div><div class="stat-val" data-session-stat="cancelled">0</div><div class="stat-delta">Cancelled or declined</div></article>
     </section>
 
+    <section class="session-calendar panel" data-session-calendar aria-labelledby="sessionCalendarTitle">
+        <div class="session-calendar-header">
+            <div>
+                <h2 class="section-title" id="sessionCalendarTitle">Session calendar</h2>
+                <p class="session-calendar-caption" data-calendar-selection role="status" aria-live="polite">Select a date to filter your schedule.</p>
+            </div>
+            <div class="session-calendar-controls">
+                <button class="session-calendar-nav" type="button" data-calendar-prev aria-label="Previous month">‹</button>
+                <h3 data-calendar-month aria-live="polite"></h3>
+                <button class="session-calendar-nav" type="button" data-calendar-next aria-label="Next month">›</button>
+                <button class="session-calendar-today" type="button" data-calendar-today>Today</button>
+            </div>
+        </div>
+        <div class="session-calendar-weekdays" aria-hidden="true">
+            <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+        </div>
+        <div class="session-calendar-days" data-calendar-days role="group" aria-label="Days in the month"></div>
+        <div class="session-calendar-footer">
+            <span class="session-calendar-legend"><span aria-hidden="true"></span>Scheduled sessions</span>
+            <button class="text-button" type="button" data-calendar-clear disabled>Show all dates</button>
+        </div>
+    </section>
+
     <section class="sessions-panel panel" aria-labelledby="sessionsListTitle">
         <div class="section-header sessions-heading">
             <div><h2 class="section-title" id="sessionsListTitle">Your schedule</h2><p class="topbar-sub">Pending requests and confirmed sessions involving your account.</p></div>

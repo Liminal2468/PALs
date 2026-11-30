@@ -1,4 +1,50 @@
- <!-- Top bar -->
-        <div class="topbar">
-            <div class="topbar-title">Peer-Assisted Learning System</div>
+<div class="topbar">
+    <div>
+        <div class="topbar-title">Learning resources</div>
+        <div class="topbar-sub">Materials shared with the PALs community</div>
+    </div>
+</div>
+
+<div class="sub-content">
+    <section class="tutor-intro panel">
+        <div>
+            <p class="page-eyebrow">Study smarter</p>
+            <h1>Community learning library</h1>
+            <p class="page-description">Browse approved links shared by PALs students. Check that a resource is appropriate before opening or sharing it.</p>
         </div>
+        <div class="tutor-intro-stat"><strong data-resource-count>—</strong><span>resources</span></div>
+    </section>
+
+    <div class="resources-layout">
+        <section class="panel resource-submit-panel" aria-labelledby="resourceSubmitTitle">
+            <div class="panel-heading">
+                <div>
+                    <h2 id="resourceSubmitTitle">Share a resource</h2>
+                    <p>Submissions are reviewed before they appear in the community library.</p>
+                </div>
+            </div>
+            <form class="app-form" data-resource-form>
+                <label>Title<input name="title" required maxlength="180" autocomplete="off"></label>
+                <label>Description<textarea name="description" rows="4" maxlength="2000" placeholder="What can students learn from this resource?"></textarea></label>
+                <label>Resource URL<input name="resourceUrl" type="url" required maxlength="1000" placeholder="https://"></label>
+                <p class="form-status" data-resource-status role="status" aria-live="polite"></p>
+                <div class="form-actions"><button class="btn-primary" type="submit">Submit for review</button></div>
+            </form>
+        </section>
+
+        <section class="panel resource-library" aria-labelledby="resourceLibraryTitle">
+            <div class="panel-heading">
+                <div>
+                    <h2 id="resourceLibraryTitle">Approved resources</h2>
+                    <p>Search titles and descriptions in the library.</p>
+                </div>
+            </div>
+            <label class="resource-search-label" for="resourceSearch">Search resources</label>
+            <input class="help-search" id="resourceSearch" type="search" data-resource-search placeholder="Try a subject or keyword" autocomplete="off">
+            <p class="resource-results" data-resource-results role="status" aria-live="polite">Loading resources…</p>
+            <div class="resource-list" data-resource-list aria-live="polite">
+                <p class="empty-state">Loading resources…</p>
+            </div>
+        </section>
+    </div>
+</div>

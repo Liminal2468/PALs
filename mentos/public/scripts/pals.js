@@ -6,6 +6,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const shell = document.querySelector('.shell');
     const content = document.querySelector('.content');
     const navItems = [...document.querySelectorAll('.nav-item')];
+    const colorScheme = window.matchMedia('(prefers-color-scheme: dark)');
+    const storedTheme = localStorage.getItem('theme');
+    let themePreference = ['light', 'dark', 'system'].includes(storedTheme) ? storedTheme : 'system';
+    let refreshSessionsCalendar = () => {};
 
     const keys = {
         profile: 'pals:profile',
@@ -45,6 +49,17 @@ document.addEventListener('DOMContentLoaded', () => {
         return name.trim().split(/\s+/).slice(0, 2).map(part => part[0] || '').join('').toUpperCase() || 'JM';
     }
 
+    function localDateKey(date) {
+        const month = String(date.getMonth() + 1).padStart(2, '0');
+        const day = String(date.getDate()).padStart(2, '0');
+        return `${date.getFullYear()}-${month}-${day}`;
+    }
+
+    function dateFromKey(key) {
+        const [year, month, day] = key.split('-').map(Number);
+        return new Date(year, month - 1, day);
+    }
+
     function setActivePage(pageUrl) {
         navItems.forEach(item => {
             const active = item.getAttribute('data-page') === pageUrl;
@@ -82,6 +97,25 @@ document.addEventListener('DOMContentLoaded', () => {
         initializeHelp();
         initializeFeedback();
         initializeProfile();
+        initializeSettings();
+    }
+
+    function applyTheme(preference, persist = false) {
+        themePreference = preference;
+        const isDark = preference === 'dark' || (preference === 'system' && colorScheme.matches);
+        root?.classList.toggle('dark', isDark);
+        if (toggle) toggle.checked = isDark;
+        if (label) label.textContent = isDark ? 'Dark' : 'Light';
+        const selector = content.querySelector('[data-settings-theme]');
+        if (selector && selector.value !== preference) selector.value = preference;
+        if (persist) localStorage.setItem('theme', preference);
+    }
+
+    function initializeSettings() {
+        const selector = content.querySelector('[data-settings-theme]');
+        if (!selector) return;
+        selector.value = themePreference;
+        selector.addEventListener('change', () => applyTheme(selector.value, true));
     }
 
     function initializeTutors() {
@@ -192,10 +226,138 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function initializeSessions() {
         const list = content.querySelector('[data-session-list]');
-        if (!list) return;
+        if (!list) {
+            refreshSessionsCalendar = () => {};
+            return;
+        }
 
         content.querySelector('[data-session-filter]')?.addEventListener('change', updateSessionList);
+        initializeSessionCalendar();
         updateSessionList();
+    }
+
+    function initializeSessionCalendar() {
+        const calendar = content.querySelector('[data-session-calendar]');
+        if (!calendar) {
+            refreshSessionsCalendar = () => {};
+            return;
+        }
+
+        const monthLabel = calendar.querySelector('[data-calendar-month]');
+        const daysGrid = calendar.querySelector('[data-calendar-days]');
+        const selectionLabel = calendar.querySelector('[data-calendar-selection]');
+        const clearButton = calendar.querySelector('[data-calendar-clear]');
+        const today = new Date();
+        const todayKey = localDateKey(today);
+        let displayedMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+        let selectedDate = '';
+
+        const renderCalendar = () => {
+            const year = displayedMonth.getFullYear();
+            const month = displayedMonth.getMonth();
+            monthLabel.textContent = displayedMonth.toLocaleDateString(undefined, {
+                month: 'long',
+                year: 'numeric'
+            });
+            daysGrid.replaceChildren();
+
+            const firstDayIndex = (new Date(year, month, 1).getDay() + 6) % 7;
+            const totalDays = new Date(year, month + 1, 0).getDate();
+            const rows = Math.ceil((firstDayIndex + totalDays) / 7);
+            daysGrid.style.gridTemplateRows = `repeat(${rows}, minmax(56px, 1fr))`;
+            for (let index = 0; index < firstDayIndex; index++) {
+                const empty = document.createElement('span');
+                empty.className = 'session-calendar-empty';
+                empty.setAttribute('aria-hidden', 'true');
+                daysGrid.append(empty);
+            }
+
+            const eventCounts = new Map();
+            content.querySelectorAll('[data-session-card][data-session-date]').forEach(card => {
+                const date = card.dataset.sessionDate;
+                eventCounts.set(date, (eventCounts.get(date) || 0) + 1);
+            });
+
+            for (let day = 1; day <= totalDays; day++) {
+                const date = new Date(year, month, day);
+                const dateKey = localDateKey(date);
+                const count = eventCounts.get(dateKey) || 0;
+                const button = document.createElement('button');
+                button.className = 'session-calendar-day';
+                button.type = 'button';
+                button.dataset.calendarDate = dateKey;
+                button.setAttribute('aria-pressed', String(selectedDate === dateKey));
+                button.setAttribute('aria-label',
+                    `${date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}, ` +
+                    `${count} ${count === 1 ? 'session' : 'sessions'}`);
+                if (dateKey === todayKey) button.classList.add('is-today');
+                if (selectedDate === dateKey) button.classList.add('is-selected');
+                if (count > 0) button.classList.add('has-sessions');
+
+                const number = document.createElement('span');
+                number.className = 'session-calendar-day-number';
+                number.textContent = String(day);
+                button.append(number);
+                if (count > 0) {
+                    const eventCount = document.createElement('span');
+                    eventCount.className = 'session-calendar-event-count';
+                    eventCount.textContent = `${count} ${count === 1 ? 'session' : 'sessions'}`;
+                    button.append(eventCount);
+                }
+
+                button.addEventListener('click', () => {
+                    selectedDate = dateKey;
+                    calendar.dataset.selectedDate = selectedDate;
+                    renderCalendar();
+                    updateSessionList();
+                    daysGrid.querySelector(`[data-calendar-date="${selectedDate}"]`)?.focus();
+                });
+                daysGrid.append(button);
+            }
+
+            const filledCells = firstDayIndex + totalDays;
+            for (let index = filledCells; index < rows * 7; index++) {
+                const empty = document.createElement('span');
+                empty.className = 'session-calendar-empty';
+                empty.setAttribute('aria-hidden', 'true');
+                daysGrid.append(empty);
+            }
+
+            clearButton.disabled = !selectedDate;
+            selectionLabel.textContent = selectedDate
+                ? `Showing sessions for ${dateFromKey(selectedDate).toLocaleDateString(undefined, {
+                    weekday: 'long',
+                    month: 'long',
+                    day: 'numeric'
+                })}.`
+                : 'Select a date to filter your schedule.';
+        };
+
+        calendar.querySelector('[data-calendar-prev]').addEventListener('click', () => {
+            displayedMonth = new Date(displayedMonth.getFullYear(), displayedMonth.getMonth() - 1, 1);
+            renderCalendar();
+        });
+        calendar.querySelector('[data-calendar-next]').addEventListener('click', () => {
+            displayedMonth = new Date(displayedMonth.getFullYear(), displayedMonth.getMonth() + 1, 1);
+            renderCalendar();
+        });
+        calendar.querySelector('[data-calendar-today]').addEventListener('click', () => {
+            displayedMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+            selectedDate = todayKey;
+            calendar.dataset.selectedDate = selectedDate;
+            renderCalendar();
+            updateSessionList();
+            daysGrid.querySelector(`[data-calendar-date="${selectedDate}"]`)?.focus();
+        });
+        clearButton.addEventListener('click', () => {
+            selectedDate = '';
+            calendar.dataset.selectedDate = '';
+            renderCalendar();
+            updateSessionList();
+        });
+
+        refreshSessionsCalendar = renderCalendar;
+        renderCalendar();
     }
 
     function createSessionRequestCard(request) {
@@ -272,12 +434,15 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!list) return;
         const cards = [...list.querySelectorAll('[data-session-card]')];
         const filter = content.querySelector('[data-session-filter]')?.value || 'all';
+        const selectedDate = content.querySelector('[data-session-calendar]')?.dataset.selectedDate || '';
         const counts = { requested: 0, upcoming: 0, completed: 0, cancelled: 0 };
         let visible = 0;
         cards.forEach(card => {
             const status = card.dataset.status;
             if (counts[status] !== undefined) counts[status]++;
-            const matches = filter === 'all' || status === filter;
+            const matchesStatus = filter === 'all' || status === filter;
+            const matchesDate = !selectedDate || card.dataset.sessionDate === selectedDate;
+            const matches = matchesStatus && matchesDate;
             card.hidden = !matches;
             if (matches) visible++;
         });
@@ -286,7 +451,12 @@ document.addEventListener('DOMContentLoaded', () => {
             if (target) target.textContent = String(count);
         });
         const empty = content.querySelector('[data-session-empty]');
-        if (empty) empty.hidden = visible > 0;
+        if (empty) {
+            empty.hidden = visible > 0;
+            empty.textContent = selectedDate
+                ? `No sessions match ${dateFromKey(selectedDate).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}. Choose another day or show all dates.`
+                : 'No sessions in this view yet. Find a peer match to get started.';
+        }
     }
 
     function updateSessionStatus(card, status) {
@@ -726,23 +896,19 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    if (toggle && root && label) {
-        const savedTheme = localStorage.getItem('theme');
-        const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-        const isDark = savedTheme === 'dark' || (!savedTheme && prefersDark);
-        root.classList.toggle('dark', isDark);
-        toggle.checked = isDark;
-        label.textContent = isDark ? 'Dark' : 'Light';
-        toggle.addEventListener('change', () => {
-            const dark = toggle.checked;
-            root.classList.toggle('dark', dark);
-            label.textContent = dark ? 'Dark' : 'Light';
-            localStorage.setItem('theme', dark ? 'dark' : 'light');
-        });
-    }
+    applyTheme(themePreference);
+    toggle?.addEventListener('change', () => applyTheme(toggle.checked ? 'dark' : 'light', true));
+    colorScheme.addEventListener('change', () => {
+        if (themePreference === 'system') applyTheme('system');
+    });
 
     if (window.matchMedia('(max-width: 768px)').matches) shell?.classList.add('collapsed');
     sidebarToggle?.addEventListener('click', () => shell?.classList.toggle('collapsed'));
+
+    window.addEventListener('pals:sessions-updated', () => {
+        refreshSessionsCalendar();
+        updateSessionList();
+    });
 
     loadPage('home');
 });

@@ -1,1 +1,1 @@
-All pages in main website that is accessed by PALs.html
+Here is where all the pages for the main site is located.

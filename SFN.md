@@ -7,7 +7,7 @@ This document records the current matching design and API progress. The matching
 **Current project status:**
 
 > [!NOTE]
-> Rechecked against the current controllers, backend, and frontend as of 2026-11-22. Server and Mentos Release builds succeed, all ten server tests pass, and the active login JavaScript passes syntax checks. DBSERV and Mentos are deployed and healthy on apmain and pals. The public landing page and login dialog were browser-smoke-tested after fixing a stale cached login-script URL; no database-backed browser end-to-end test was run for this review.
+> Rechecked against the current controllers, backend, and frontend as of 2026-11-30. The focused server test suite passes all 20 tests. DBSERV and Mentos were last deployed on 2026-11-25; the login email-domain suggestion, recent PALs UI changes, verified-tutor restrictions, and developer-route role checks are local and have not been deployed. No database-backed browser end-to-end test was run for this review.
 
 ## Corrected API status
 
@@ -18,12 +18,12 @@ This document records the current matching design and API progress. The matching
 | `POST /api/v1/auth/login`                 | Implemented; directs existing password accounts to password entry, otherwise starts school-email verification |
 | `POST /api/v1/auth/resend`                | Implemented; replaces the pending attempt after successfully resending a code |
 | `POST /api/v1/verify`                     | Implemented; verifies the six-digit code bound to the HttpOnly pending-attempt cookie |
-| `POST /api/v1/auth/password`              | Implemented; optional password setup after verified email sign-in            |
+| `POST /api/v1/auth/password`              | Implemented; required password setup after first email verification for accounts without a password |
 | `POST /api/v1/auth/password/login`        | Implemented; verifies password then starts required email verification       |
 | `POST /api/v1/auth/logout`                | Implemented; revokes DBSERV session                                         |
 | `GET /api/v1/session`                     | Implemented; persisted through DBSERV `web_sessions`, not HOST memory       |
 | `DELETE /api/v1/session`                  | Implemented                                                                 |
-| `POST /api/v1/auth/admin/login`           | Implemented; ASP.NET Identity-backed, requires schema v5 and seeded account |
+| `POST /api/v1/auth/admin/login`           | Implemented; ASP.NET Identity-backed, requires Identity schema and a seeded account |
 | `GET/PATCH /api/v1/me`                    | Implemented through DBSERV; returns profile name, role, grade, section, and bio |
 | `GET /api/v1/users`                       | Implemented; admin/developer restricted                                     |
 | `GET /api/v1/pages`                       | Implemented with database-backed page metadata and role filtering            |
@@ -45,6 +45,7 @@ This document records the current matching design and API progress. The matching
 | `POST /api/v1/connect`                    | Implemented; revalidates a match and creates a scheduled pending session     |
 | `GET /api/v1/rec-peer-tutor`              | Implemented compatibility alias                                              |
 | `GET /api/v1/rec-peer-tutee`              | Implemented compatibility alias                                              |
+| `/api/v1/chat`                            | Not implemented; DBSERV exposes only `GET /chat/health` as a liveness route  |
 | Provider start/callback routes            | Not implemented                                                             |
 | Signup route                              | Not implemented                                                             |
 
@@ -53,8 +54,8 @@ Email verification uses the raw HTML template at
 only `{{ verification_code }}` replaced. The template is included in the DBSERV
 publish output. The resend control starts a new verification attempt after its
 30-second countdown. Accounts with passwords require password then email-code
-verification; accounts without passwords start with email verification and may
-set a password afterward or skip to `/pals`.
+verification; accounts without passwords start with email verification and
+must set a password before continuing to `/pals`.
 Identity passwords require at least eight characters, with uppercase and
 lowercase letters, a digit, and a punctuation mark or symbol; whitespace alone
 does not satisfy the symbol requirement.
@@ -76,32 +77,34 @@ The logical candidate query joins open `learning_requests` to `subjects`, active
 The browser-facing routes are `GET /api/v1/connect/recommendations` and `POST /api/v1/connect`; Mentos proxies them to the host-only DBSERV matching routes. The legacy `/api/v1/rec-peer-tutor` and `/api/v1/rec-peer-tutee` routes are aliases for recommendations. The developer System page can switch between #1 and #2. The selected algorithm is process-local and resets to #1 when DBSERV restarts.
 
 > [!NOTE]
-> The populated dashboard, profile, tutor/tutee matching, session, feedback, and analytics views use the authenticated APIs. Resources and Settings were not part of this page update. Resources retain their prior API wiring. A browser/database end-to-end verification is still outstanding.
+> The populated dashboard, profile, tutor/tutee matching, session, feedback, resources, and analytics views use authenticated APIs. Recent PALs UI changes add grouped navigation, logout, a theme selector, analytics-consent controls, and requestor visibility for their own learning requests. These latest UI changes are local and have not been deployed. A browser/database end-to-end verification is still outstanding.
 
 ## Corrected frontend status
 
 | Area                            | Current status                                                              |
 | ------------------------------- | --------------------------------------------------------------------------- |
 | Login/protected pages           | Connected                                                                   |
-| Student authentication          | Six-digit email verification and optional Identity password sign-in connected; OAuth is not implemented |
+| Student authentication          | Existing-password accounts use password then email verification; first-time accounts must verify email and set a password; OAuth is not implemented |
 | Admin authentication            | Connected to `/api/v1/auth/admin/login`                                     |
 | Profile display/update          | Live account name, role, grade, section, bio, roles, subjects, email, and initials avatar |
 | Tutors                          | Ranked recommendations use current requests and tutor-subject profiles      |
 | Tutor search/filter/sort        | Client-side filters operate on live recommendations; availability and ratings are not provided |
 | Tutees                          | Tutors see ranked, open requests matched to their tutor subjects             |
-| Learning requests               | Creation and listing connected                                              |
+| Learning requests               | Creation and listing connected; requestors can see their own requests       |
 | Session requests                | Explicit start/end time, pending invitation, and invitee confirm/decline     |
 | Session actions                 | Cancel, complete, and supported status transitions persist through the API   |
-| Resources                       | Existing API wiring remains; no resource-page changes were made in this update |
+| Resources                       | Live API-backed resource list and actions                                   |
 | Feedback/posts/votes            | Live list, posting, vote counts, and per-account vote state                  |
 | Support form                    | Connected to the support endpoint                                           |
 | Analytics summary/consent       | Current-user summary; consent can be granted or withdrawn                   |
 | Analytics event emission        | Consent-gated page views and page duration on in-app navigation              |
+| Settings and navigation         | Local UI adds appearance selection, analytics-consent controls, grouped navigation, and logout; not yet deployed |
+| Chat                            | No `/api/v1/chat` endpoint or chat interface is implemented                   |
 | Home statistics/recommendations | Live `/dashboard` aggregates and ranked matching recommendations             |
 | Help/FAQ                        | Static content                                                              |
 | Admin management UI             | Authentication connected; dedicated admin management UI is still incomplete |
 
-<sub style="display:flex; color: gray; font-style: italic; justify-content: center;">Production DBSERV and Mentos are deployed as of 2026-11-22; the active DBSERV configuration uses the palsys database and six-digit email codes. Database-backed browser end-to-end testing is not recorded here; developer Identity routes require a seeded Identity account.</sub>
+<sub style="display:flex; color: gray; font-style: italic; justify-content: center;">Production DBSERV and Mentos were last deployed on 2026-11-25; the active DBSERV configuration uses the palsys database and six-digit email codes. Local PALs UI and server authorization changes dated 2026-11-30 have not been deployed. Database-backed browser end-to-end testing is not recorded here; developer Identity routes require a seeded Identity account.</sub>
 
 
 ---

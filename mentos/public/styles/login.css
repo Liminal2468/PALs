@@ -258,8 +258,7 @@ a {
     text-underline-offset: 3px;
 }
 
-.login-inline-action,
-.password-skip {
+.login-inline-action {
     justify-self: center;
     padding: 4px 0;
     border: 0;
@@ -292,8 +291,7 @@ a {
 }
 
 .verification-resend:focus-visible,
-.login-inline-action:focus-visible,
-.password-skip:focus-visible {
+.login-inline-action:focus-visible {
     outline: 2px solid var(--blue);
     outline-offset: 3px;
 }
@@ -436,6 +434,27 @@ a {
     border-color: var(--blue);
     outline: 3px solid rgb(0 87 168 / 18%);
     outline-offset: 1px;
+}
+
+.email-domain-suggestion-button {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--blue-dark);
+    font: inherit;
+    font-size: 0.82rem;
+    cursor: pointer;
+}
+
+.email-domain-suggestion-button:hover,
+.email-domain-suggestion-button:focus-visible {
+    color: var(--blue);
+    text-decoration: underline;
+}
+
+.email-domain-suggestion-button:focus-visible {
+    outline: 2px solid var(--blue);
+    outline-offset: 3px;
 }
 
 .email-hint,

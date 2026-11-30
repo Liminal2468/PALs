@@ -9,6 +9,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const keys = {
         profile: 'pals:profile',
+        settings: 'pals:settings',
         feedback: 'pals:feedback',
         votes: 'pals:feedbackVotes',
         requests: 'pals:sessionRequests',
@@ -59,6 +60,17 @@ document.addEventListener('DOMContentLoaded', () => {
         return name.trim().split(/\s+/).slice(0, 2).map(part => part[0] || '').join('').toUpperCase() || 'JM';
     }
 
+    function localDateKey(date) {
+        const month = String(date.getMonth() + 1).padStart(2, '0');
+        const day = String(date.getDate()).padStart(2, '0');
+        return `${date.getFullYear()}-${month}-${day}`;
+    }
+
+    function dateFromKey(key) {
+        const [year, month, day] = key.split('-').map(Number);
+        return new Date(year, month - 1, day);
+    }
+
     function setActivePage(pageUrl) {
         navItems.forEach(item => {
             const active = item.getAttribute('data-page') === pageUrl;
@@ -92,6 +104,8 @@ document.addEventListener('DOMContentLoaded', () => {
         initializeHelp();
         initializeFeedback();
         initializeProfile();
+        initializeSettings();
+        initializeAnalytics();
     }
 
     function initializeTutors() {
@@ -202,6 +216,20 @@ document.addEventListener('DOMContentLoaded', () => {
         const list = content.querySelector('[data-session-list]');
         if (!list) return;
 
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        list.querySelectorAll('[data-demo-session]').forEach(card => {
+            const date = new Date(today);
+            date.setDate(date.getDate() + Number(card.dataset.sessionDayOffset || 0));
+            card.dataset.sessionDate = localDateKey(date);
+            const dayLabel = card.querySelector('[data-session-day-label]');
+            if (dayLabel) {
+                dayLabel.textContent = date.getTime() === today.getTime()
+                    ? 'Today'
+                    : date.toLocaleDateString(undefined, { weekday: 'short' });
+            }
+        });
+
         try {
             const statuses = readStored(keys.sessionStatuses, {});
             if (!statuses || typeof statuses !== 'object' || Array.isArray(statuses)) {
@@ -231,7 +259,129 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         content.querySelector('[data-session-filter]')?.addEventListener('change', updateSessionList);
+        initializeSessionCalendar();
         updateSessionList();
+    }
+
+    function initializeSessionCalendar() {
+        const calendar = content.querySelector('[data-session-calendar]');
+        if (!calendar) return;
+
+        const monthLabel = calendar.querySelector('[data-calendar-month]');
+        const daysGrid = calendar.querySelector('[data-calendar-days]');
+        const selectionLabel = calendar.querySelector('[data-calendar-selection]');
+        const clearButton = calendar.querySelector('[data-calendar-clear]');
+        const now = new Date();
+        let displayedMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+        let selectedDate = '';
+
+        const renderCalendar = () => {
+            const year = displayedMonth.getFullYear();
+            const month = displayedMonth.getMonth();
+            monthLabel.textContent = displayedMonth.toLocaleDateString(undefined, {
+                month: 'long',
+                year: 'numeric'
+            });
+            daysGrid.replaceChildren();
+
+            const firstDayIndex = (new Date(year, month, 1).getDay() + 6) % 7;
+            const totalDays = new Date(year, month + 1, 0).getDate();
+            const rows = Math.ceil((firstDayIndex + totalDays) / 7);
+            daysGrid.style.gridTemplateRows = `repeat(${rows}, minmax(56px, 1fr))`;
+            for (let index = 0; index < firstDayIndex; index++) {
+                const empty = document.createElement('span');
+                empty.className = 'session-calendar-empty';
+                empty.setAttribute('aria-hidden', 'true');
+                daysGrid.append(empty);
+            }
+
+            const eventCounts = new Map();
+            content.querySelectorAll('[data-session-card][data-session-date]').forEach(card => {
+                const date = card.dataset.sessionDate;
+                eventCounts.set(date, (eventCounts.get(date) || 0) + 1);
+            });
+
+            const todayKey = localDateKey(now);
+            for (let day = 1; day <= totalDays; day++) {
+                const date = new Date(year, month, day);
+                const dateKey = localDateKey(date);
+                const count = eventCounts.get(dateKey) || 0;
+                const button = document.createElement('button');
+                button.className = 'session-calendar-day';
+                button.type = 'button';
+                button.dataset.calendarDate = dateKey;
+                button.setAttribute('aria-pressed', String(selectedDate === dateKey));
+                button.setAttribute('aria-label',
+                    `${date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}, ` +
+                    `${count} ${count === 1 ? 'session' : 'sessions'}`);
+                if (dateKey === todayKey) button.classList.add('is-today');
+                if (dateKey === selectedDate) button.classList.add('is-selected');
+                if (count > 0) button.classList.add('has-sessions');
+
+                const number = document.createElement('span');
+                number.className = 'session-calendar-day-number';
+                number.textContent = String(day);
+                button.append(number);
+                if (count > 0) {
+                    const eventCount = document.createElement('span');
+                    eventCount.className = 'session-calendar-event-count';
+                    eventCount.textContent = `${count} ${count === 1 ? 'session' : 'sessions'}`;
+                    button.append(eventCount);
+                }
+
+                button.addEventListener('click', () => {
+                    selectedDate = dateKey;
+                    calendar.dataset.selectedDate = selectedDate;
+                    renderCalendar();
+                    updateSessionList();
+                    daysGrid.querySelector(`[data-calendar-date="${selectedDate}"]`)?.focus();
+                });
+                daysGrid.append(button);
+            }
+
+            const filledCells = firstDayIndex + totalDays;
+            for (let index = filledCells; index < rows * 7; index++) {
+                const empty = document.createElement('span');
+                empty.className = 'session-calendar-empty';
+                empty.setAttribute('aria-hidden', 'true');
+                daysGrid.append(empty);
+            }
+
+            clearButton.disabled = !selectedDate;
+            selectionLabel.textContent = selectedDate
+                ? `Showing sessions for ${dateFromKey(selectedDate).toLocaleDateString(undefined, {
+                    weekday: 'long',
+                    month: 'long',
+                    day: 'numeric'
+                })}.`
+                : 'Select a date to filter your schedule.';
+        };
+
+        calendar.querySelector('[data-calendar-prev]').addEventListener('click', () => {
+            displayedMonth = new Date(displayedMonth.getFullYear(), displayedMonth.getMonth() - 1, 1);
+            renderCalendar();
+        });
+        calendar.querySelector('[data-calendar-next]').addEventListener('click', () => {
+            displayedMonth = new Date(displayedMonth.getFullYear(), displayedMonth.getMonth() + 1, 1);
+            renderCalendar();
+        });
+        calendar.querySelector('[data-calendar-today]').addEventListener('click', () => {
+            const today = new Date();
+            displayedMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+            selectedDate = localDateKey(today);
+            calendar.dataset.selectedDate = selectedDate;
+            renderCalendar();
+            updateSessionList();
+            daysGrid.querySelector(`[data-calendar-date="${selectedDate}"]`)?.focus();
+        });
+        clearButton.addEventListener('click', () => {
+            selectedDate = '';
+            calendar.dataset.selectedDate = '';
+            renderCalendar();
+            updateSessionList();
+        });
+
+        renderCalendar();
     }
 
     function createSessionRequestCard(request) {
@@ -245,6 +395,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const dateBlock = document.createElement('div');
         dateBlock.className = 'session-date-block';
         const date = new Date(request.preferredTime);
+        if (!Number.isNaN(date.getTime())) card.dataset.sessionDate = localDateKey(date);
         const day = document.createElement('span');
         day.textContent = Number.isNaN(date.getTime()) ? 'Date' : date.toLocaleDateString(undefined, { weekday: 'short' });
         const time = document.createElement('strong');
@@ -308,12 +459,15 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!list) return;
         const cards = [...list.querySelectorAll('[data-session-card]')];
         const filter = content.querySelector('[data-session-filter]')?.value || 'all';
+        const selectedDate = content.querySelector('[data-session-calendar]')?.dataset.selectedDate || '';
         const counts = { requested: 0, upcoming: 0, completed: 0, cancelled: 0 };
         let visible = 0;
         cards.forEach(card => {
             const status = card.dataset.status;
             if (counts[status] !== undefined) counts[status]++;
-            const matches = filter === 'all' || status === filter;
+            const matchesStatus = filter === 'all' || status === filter;
+            const matchesDate = !selectedDate || card.dataset.sessionDate === selectedDate;
+            const matches = matchesStatus && matchesDate;
             card.hidden = !matches;
             if (matches) visible++;
         });
@@ -322,7 +476,18 @@ document.addEventListener('DOMContentLoaded', () => {
             if (target) target.textContent = String(count);
         });
         const empty = content.querySelector('[data-session-empty]');
-        if (empty) empty.hidden = visible > 0;
+        if (empty) {
+            empty.hidden = visible > 0;
+            if (selectedDate) {
+                const dateLabel = dateFromKey(selectedDate).toLocaleDateString(undefined, {
+                    month: 'long',
+                    day: 'numeric'
+                });
+                empty.textContent = `No sessions match ${dateLabel}. Choose another day or show all dates.`;
+            } else {
+                empty.textContent = 'No sessions in this view yet. Find a tutor to send a request.';
+            }
+        }
     }
 
     function updateSessionStatus(card, status) {
@@ -648,6 +813,129 @@ document.addEventListener('DOMContentLoaded', () => {
         };
     }
 
+    function initializeSettings() {
+        const form = content.querySelector('[data-settings-form]');
+        if (!form) return;
+        const status = form.querySelector('[data-settings-status]');
+        const fallback = { sessionReminders: false, weeklySummary: false };
+        let preferences;
+        try {
+            preferences = readStored(keys.settings, fallback);
+            if (!preferences || typeof preferences !== 'object' || Array.isArray(preferences) ||
+                typeof preferences.sessionReminders !== 'boolean' ||
+                typeof preferences.weeklySummary !== 'boolean') {
+                throw new Error('Saved settings have an invalid format.');
+            }
+            form.elements.sessionReminders.checked = preferences.sessionReminders;
+            form.elements.weeklySummary.checked = preferences.weeklySummary;
+        } catch (error) {
+            console.error('Unable to load saved settings:', error);
+            setFormStatus(status, error.message, true);
+            preferences = fallback;
+        }
+
+        const savedTheme = localStorage.getItem('theme');
+        form.elements.theme.value = ['light', 'dark'].includes(savedTheme) ? savedTheme : 'system';
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            const updated = {
+                sessionReminders: form.elements.sessionReminders.checked,
+                weeklySummary: form.elements.weeklySummary.checked
+            };
+            const theme = form.elements.theme.value;
+            try {
+                saveStored(keys.settings, updated);
+                localStorage.setItem('theme', theme);
+                applyTheme(theme);
+                setFormStatus(status, 'Preferences saved in this browser.');
+            } catch (error) {
+                console.error('Unable to save settings:', error);
+                setFormStatus(status, 'Preferences could not be saved in browser storage.', true);
+            }
+        });
+    }
+
+    async function initializeAnalytics() {
+        const analytics = content.querySelector('[data-analytics-stat="total"]');
+        if (!analytics) return;
+        const errorMessage = content.querySelector('[data-analytics-error]');
+        try {
+            const response = await fetch('pages/sessions.html');
+            if (!response.ok) throw new Error(`Session data request failed with status ${response.status}.`);
+            const markup = await response.text();
+            const page = new DOMParser().parseFromString(markup, 'text/html');
+            const cards = [...page.querySelectorAll('[data-demo-session][data-session-id]')];
+            if (!cards.length) throw new Error('Sample session records are missing.');
+
+            const statuses = readStored(keys.sessionStatuses, {});
+            if (!statuses || typeof statuses !== 'object' || Array.isArray(statuses)) {
+                throw new Error('Saved session statuses have an invalid format.');
+            }
+            const counts = { requested: 0, upcoming: 0, completed: 0, cancelled: 0 };
+            const subjects = new Map();
+            cards.forEach(card => {
+                const status = statuses[card.dataset.sessionId] || card.dataset.status;
+                if (!Object.prototype.hasOwnProperty.call(counts, status)) {
+                    throw new Error('A saved session status has an invalid value.');
+                }
+                counts[status]++;
+                const subject = card.querySelector('.session-card-top .tag')?.textContent.trim();
+                if (subject) subjects.set(subject, (subjects.get(subject) || 0) + 1);
+            });
+
+            const requests = readStored(keys.requests, []);
+            if (!Array.isArray(requests)) throw new Error('Saved session requests have an invalid format.');
+            requests.forEach(request => {
+                if (!request || typeof request.id !== 'string' || typeof request.subject !== 'string' ||
+                    typeof request.status !== 'string') {
+                    throw new Error('A saved session request has an invalid format.');
+                }
+                const status = request.status === 'cancelled' ? 'cancelled' : request.status;
+                if (!Object.prototype.hasOwnProperty.call(counts, status)) {
+                    throw new Error('A saved session request has an invalid status.');
+                }
+                counts[status]++;
+                const subject = request.subject.trim();
+                if (subject) subjects.set(subject, (subjects.get(subject) || 0) + 1);
+            });
+
+            const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
+            content.querySelector('[data-analytics-stat="total"]').textContent = String(total);
+            Object.entries(counts).forEach(([status, count]) => {
+                const stat = content.querySelector(`[data-analytics-stat="${status}"]`);
+                if (stat) stat.textContent = String(count);
+                const row = content.querySelector(`[data-analytics-row="${status}"]`);
+                if (row) {
+                    row.querySelector('[data-analytics-count]').textContent = String(count);
+                    row.querySelector('[data-analytics-bar]').style.width =
+                        `${total ? Math.round(count / total * 100) : 0}%`;
+                }
+            });
+
+            const subjectList = content.querySelector('[data-analytics-subjects]');
+            const empty = content.querySelector('[data-analytics-empty]');
+            const sortedSubjects = [...subjects.entries()].sort((first, second) =>
+                second[1] - first[1] || first[0].localeCompare(second[0]));
+            empty.hidden = sortedSubjects.length > 0;
+            sortedSubjects.forEach(([subject, count]) => {
+                const row = document.createElement('div');
+                row.className = 'analytics-subject-row';
+                const name = document.createElement('span');
+                name.textContent = subject;
+                const value = document.createElement('strong');
+                value.textContent = String(count);
+                row.append(name, value);
+                subjectList.append(row);
+            });
+            content.querySelector('[data-analytics-updated]').textContent =
+                `Updated ${new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
+        } catch (error) {
+            console.error('Unable to load learning analytics:', error);
+            errorMessage.textContent = 'Learning analytics could not be loaded. Please reload this page and try again.';
+            errorMessage.hidden = false;
+        }
+    }
+
     function openRequestDialog(peerName, role = 'tutor') {
         const dialog = content.querySelector('[data-request-dialog]');
         if (!dialog) return;
@@ -781,7 +1069,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
             email.setCustomValidity('');
-            status.textContent = 'The support form is not connected to a ticketing or email service yet, so your message has not been sent. Please contact the designated PALs support team through your school's approved channel.';
+            status.textContent = 'The support form is not connected to a ticketing or email service yet, so your message has not been sent. Please contact the designated PALs support team through your school’s approved channel.';
             return;
         }
 
@@ -851,18 +1139,25 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    if (toggle && root && label) {
-        const savedTheme = localStorage.getItem('theme');
-        const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-        const isDark = savedTheme === 'dark' || (!savedTheme && prefersDark);
-        root.classList.toggle('dark', isDark);
-        toggle.checked = isDark;
-        label.textContent = isDark ? 'Dark' : 'Light';
+    const themePreference = localStorage.getItem('theme') || 'system';
+    const colorScheme = window.matchMedia('(prefers-color-scheme: dark)');
+
+    function applyTheme(theme) {
+        const dark = theme === 'dark' || (theme === 'system' && colorScheme.matches);
+        root?.classList.toggle('dark', dark);
+        if (toggle) toggle.checked = dark;
+        if (label) label.textContent = dark ? 'Dark' : 'Light';
+    }
+
+    applyTheme(themePreference);
+    colorScheme.addEventListener?.('change', event => {
+        if (localStorage.getItem('theme') === 'system') applyTheme(event.matches ? 'dark' : 'light');
+    });
+    if (toggle) {
         toggle.addEventListener('change', () => {
-            const dark = toggle.checked;
-            root.classList.toggle('dark', dark);
-            label.textContent = dark ? 'Dark' : 'Light';
-            localStorage.setItem('theme', dark ? 'dark' : 'light');
+            const theme = toggle.checked ? 'dark' : 'light';
+            applyTheme(theme);
+            localStorage.setItem('theme', theme);
         });
     }
 

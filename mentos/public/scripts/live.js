@@ -150,7 +150,9 @@
         if (/program|computer|mobile app|coding/.test(value)) return 'programming';
         if (/math|calculus|statistic|algebra/.test(value)) return 'math';
         if (/science|physics|chemistry|biology/.test(value)) return 'science';
-        if (/research|communication|culture|humanit/.test(value)) return 'research';
+        if (/self[-\s]?improvement|personal development/.test(value)) return 'self-improvement';
+        if (/culture|humanit/.test(value)) return 'humanities';
+        if (/research|communication/.test(value)) return 'research';
         return 'all';
     }
 
@@ -158,11 +160,12 @@
         const name = item.candidateName || 'PALs learner';
         const role = item.candidateRole;
         const isTutorCandidate = role === 'tutor';
+        const isSelf = currentAccount?.id != null && String(currentAccount.id) === String(item.candidateUserId);
         const score = Math.round(Number(item.score) || 0);
         const category = subjectCategories(item.subject);
         const className = kind === 'tutor' ? 'data-tutor-card' : 'data-tutee-card';
         const homeAttribute = home ? 'data-home-tutor' : '';
-        const callToAction = isTutorCandidate ? 'Request session' : 'Offer peer support';
+        const callToAction = isSelf ? 'Your account' : isTutorCandidate ? 'Request session' : 'Offer peer support';
         const profile = [item.grade ? `Grade ${item.grade}` : '', item.strand || ''].filter(Boolean).join(' · ');
         const details = role === 'tutee' && item.requestedHelp
             ? `<p>${escapeHtml(item.requestedHelp)}</p>`
@@ -183,9 +186,45 @@
                     data-candidate-user-id="${escapeHtml(item.candidateUserId)}"
                     data-candidate-name="${escapeHtml(name)}"
                     data-candidate-role="${escapeHtml(role)}"
-                    data-subject="${escapeHtml(item.subject)}">${callToAction}</button>
+                    data-subject="${escapeHtml(item.subject)}" ${isSelf ? 'disabled aria-label="Cannot connect with your own account"' : ''}>${callToAction}</button>
             </div>
         </article>`;
+    }
+
+    function canCreateLearningRequests(account) {
+        const roles = Array.isArray(account?.roles) ? account.roles : [account?.role];
+        return roles.some(role => role === 'student' || role === 'tutee');
+    }
+
+    function renderMyLearningRequests(items) {
+        const section = document.querySelector('[data-my-learning-requests]');
+        if (!section) return;
+        const list = section.querySelector('[data-my-learning-request-list]');
+        const empty = section.querySelector('[data-my-learning-requests-empty]');
+        if (!list || !empty) return;
+
+        const openRequests = items.filter(item => item.request_status === 'open');
+        list.innerHTML = openRequests.map(item => {
+            const createdAt = item.created_at ? new Date(item.created_at) : null;
+            const date = createdAt && !Number.isNaN(createdAt.getTime())
+                ? createdAt.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+                : '';
+            const proficiency = Number(item.current_proficiency);
+            return `<article class="my-learning-request">
+                <div class="my-learning-request-heading">
+                    <h3>${escapeHtml(item.subject || 'Subject not listed')}</h3>
+                    <span class="tag blue">Open</span>
+                </div>
+                <p>${escapeHtml(item.requested_help || 'No details added.')}</p>
+                <div class="my-learning-request-meta">
+                    ${date ? `<span>Posted ${escapeHtml(date)}</span>` : ''}
+                    ${Number.isInteger(proficiency) && proficiency >= 1 && proficiency <= 5 ? `<span>Proficiency ${proficiency}/5</span>` : ''}
+                </div>
+            </article>`;
+        }).join('');
+        empty.textContent = openRequests.length ? '' : 'You don’t have any open learning requests yet.';
+        empty.hidden = openRequests.length > 0;
+        list.hidden = openRequests.length === 0;
     }
 
     function renderHomeRecommendations(items) {
@@ -297,6 +336,9 @@
             const rawStatus = item.session_status;
             const status = rawStatus === 'confirmed' ? 'upcoming' : rawStatus === 'no_show' ? 'cancelled' : rawStatus;
             const date = new Date(item.scheduled_start_utc);
+            const dateKey = Number.isNaN(date.getTime())
+                ? ''
+                : `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
             const peerPrefix = item.peer_role === 'tutor' ? 'Peer tutor' : 'Learner';
             const peer = item.peer_name ? `<p>${peerPrefix}: ${escapeHtml(item.peer_name)}</p>` : '';
             const actions = status === 'upcoming'
@@ -309,10 +351,11 @@
             const statusLabel = rawStatus === 'requested' ? 'Awaiting response' : rawStatus === 'confirmed' ? 'Confirmed' : rawStatus === 'no_show' ? 'No-show' : rawStatus;
             const monthDay = Number.isNaN(date.getTime()) ? 'Date TBD' : date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
             const time = Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-            return `<article class="session-card" data-session-card data-live-session data-session-id="${escapeHtml(item.id)}" data-status="${escapeHtml(status)}"><div class="session-date-block"><span>${escapeHtml(date.toLocaleDateString(undefined, { weekday: 'short' }))}</span><strong>${escapeHtml(time)}</strong><small>${escapeHtml(monthDay)}</small></div><div class="session-card-main"><div class="session-card-top"><span class="tag blue">${escapeHtml(item.subject)}</span><span class="session-status" data-session-status-label>${escapeHtml(statusLabel)}</span></div><h3>${escapeHtml(item.subject)}</h3>${peer}<p>${escapeHtml(date.toLocaleString())}</p></div>${actions}</article>`;
+            return `<article class="session-card" data-session-card data-live-session data-session-id="${escapeHtml(item.id)}" data-session-date="${escapeHtml(dateKey)}" data-status="${escapeHtml(status)}"><div class="session-date-block"><span>${escapeHtml(date.toLocaleDateString(undefined, { weekday: 'short' }))}</span><strong>${escapeHtml(time)}</strong><small>${escapeHtml(monthDay)}</small></div><div class="session-card-main"><div class="session-card-top"><span class="tag blue">${escapeHtml(item.subject)}</span><span class="session-status" data-session-status-label>${escapeHtml(statusLabel)}</span></div><h3>${escapeHtml(item.subject)}</h3>${peer}<p>${escapeHtml(date.toLocaleString())}</p></div>${actions}</article>`;
         }).join('') : '';
         list.insertAdjacentHTML('beforeend', '<p class="empty-state" data-session-empty hidden>No sessions in this view yet. Find a peer match to get started.</p>');
         document.querySelector('[data-session-filter]')?.dispatchEvent(new Event('change'));
+        window.dispatchEvent(new CustomEvent('pals:sessions-updated'));
     }
 
     function renderHomeSessions(items) {
@@ -409,19 +452,79 @@
     }
 
     function renderResources(items) {
-        const resourceList = items.length ? items.map(item => {
+        const list = document.querySelector('[data-resource-list]');
+        if (!list) return;
+        const cards = items.map(item => {
             const url = safeResourceUrl(item.resource_url);
-            const link = url
-                ? `<a href="${escapeHtml(url)}">${escapeHtml(item.title)}</a>`
-                : `<span>${escapeHtml(item.title)} (link unavailable)</span>`;
-            return `<article class="session-item"><span class="sess-dot"></span><span class="sess-info">${link}<small>${escapeHtml(item.description || '')}</small></span></article>`;
-        }).join('') : '<p class="empty-state">No resources are available yet.</p>';
-        document.querySelector('.content').innerHTML = `<div class="topbar"><div><div class="topbar-title">Learning resources</div><div class="topbar-sub">Resources shared by the PALs community</div></div></div><div class="sub-content"><section class="home-section panel"><div class="section-header"><div><h1>Resources</h1><p class="topbar-sub">Browse approved learning materials.</p></div></div><form class="app-form" data-resource-form><label>Title<input name="title" required maxlength="180"></label><label>Description<textarea name="description" maxlength="2000"></textarea></label><label>Resource URL<input name="resourceUrl" type="url" required maxlength="1000"></label><button class="btn-primary" type="submit">Submit resource</button><p class="form-status" data-resource-status role="status" aria-live="polite"></p></form><div data-resource-list>${resourceList}</div></section></div>`;
+            const card = document.createElement('article');
+            card.className = 'resource-card';
+            const title = document.createElement('h3');
+            if (url) {
+                const link = document.createElement('a');
+                link.href = url;
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                link.textContent = item.title || 'Untitled resource';
+                title.append(link);
+            } else {
+                title.textContent = `${item.title || 'Untitled resource'} (link unavailable)`;
+            }
+            card.append(title);
+            if (item.description) {
+                const description = document.createElement('p');
+                description.textContent = item.description;
+                card.append(description);
+            }
+            return card;
+        });
+        list.replaceChildren(...cards);
+        const count = document.querySelector('[data-resource-count]');
+        if (count) count.textContent = String(items.length);
+        const search = document.querySelector('[data-resource-search]');
+        const results = document.querySelector('[data-resource-results]');
+        const filter = () => {
+            const query = search?.value.trim().toLocaleLowerCase() || '';
+            let visible = 0;
+            cards.forEach(card => {
+                card.hidden = query.length > 0 && !card.textContent.toLocaleLowerCase().includes(query);
+                if (!card.hidden) visible++;
+            });
+            let empty = list.querySelector('[data-resource-empty]');
+            if (!empty) {
+                empty = document.createElement('p');
+                empty.className = 'empty-state';
+                empty.dataset.resourceEmpty = '';
+                list.append(empty);
+            }
+            empty.hidden = visible > 0;
+            empty.textContent = items.length
+                ? 'No resources match your search.'
+                : 'No approved resources are available yet.';
+            if (results) results.textContent = `Showing ${visible} of ${items.length} resources`;
+        };
+        search?.addEventListener('input', filter);
+        filter();
+    }
+
+    function renderSettings(consent) {
+        const button = document.querySelector('[data-settings-consent]');
+        const consented = consent.consented === true;
+        if (button) {
+            button.disabled = false;
+            button.dataset.consented = String(consented);
+            button.textContent = consented ? 'Withdraw analytics consent' : 'Allow analytics';
+        }
+        status(
+            document.querySelector('[data-settings-status]'),
+            consented
+                ? 'Analytics is enabled. You can withdraw consent at any time.'
+                : 'Analytics is off. No activity is recorded until you opt in.'
+        );
     }
 
     async function hydratePage(pageUrl) {
         try {
-            await hydrateAccount();
+            const account = await hydrateAccount();
             if (pageUrl === 'home') {
                 const [dashboard, matches, sessions] = await Promise.all([
                     api('/dashboard'),
@@ -438,7 +541,30 @@
                 renderHomeRecommendations(matches.items || []);
                 renderHomeSessions(sessions.items || []);
             }
-            if (pageUrl === 'tutors') renderTutorCards((await api('/connect/recommendations')).items || []);
+            if (pageUrl === 'tutors') {
+                const requestsSection = document.querySelector('[data-my-learning-requests]');
+                const canRequest = canCreateLearningRequests(account);
+                if (requestsSection) requestsSection.hidden = !canRequest;
+                const recommendations = await api('/connect/recommendations');
+                renderTutorCards(recommendations.items || []);
+                if (canRequest) {
+                    try {
+                        const requests = await api('/learning-requests');
+                        renderMyLearningRequests(requests.items || []);
+                        const error = requestsSection?.querySelector('[data-my-learning-requests-error]');
+                        if (error) {
+                            error.textContent = '';
+                            error.hidden = true;
+                        }
+                    } catch (error) {
+                        const message = requestsSection?.querySelector('[data-my-learning-requests-error]');
+                        if (message) {
+                            message.textContent = `Your learning requests could not be loaded: ${error.message}`;
+                            message.hidden = false;
+                        }
+                    }
+                }
+            }
             if (pageUrl === 'tutees') renderTutees((await api('/connect/recommendations')).items || []);
             if (pageUrl === 'sessions') renderSessions((await api('/sessions')).items || []);
             if (pageUrl === 'feedback') renderFeedback((await api('/feedback')).items || []);
@@ -446,18 +572,18 @@
                 renderResources((await api('/resources')).items || []);
             }
             if (pageUrl === 'analytics') await renderAnalytics();
-            if (pageUrl === 'settings') {
-                document.querySelector('.content').innerHTML = `<div class="topbar"><div><div class="topbar-title">Settings</div><div class="topbar-sub">Manage privacy and learning-data preferences</div></div></div><div class="sub-content"><section class="panel home-section"><h1>Privacy and research settings</h1><p>Optional analytics helps evaluate PALs. It is not required for ordinary platform access.</p><button class="btn-primary" type="button" data-analytics-consent>Allow learning analytics</button><p class="form-status" data-settings-status role="status" aria-live="polite"></p></section></div>`;
-                document.querySelector('[data-analytics-consent]')?.addEventListener('click', async event => {
-                    try { await api('/analytics/consent', { method: 'POST', body: JSON.stringify({ consentVersion: 'phase2-v1' }) }); event.target.textContent = 'Analytics enabled'; status(document.querySelector('[data-settings-status]'), 'Your consent was saved.'); }
-                    catch (error) { status(document.querySelector('[data-settings-status]'), error.message, true); }
-                });
-            }
+            if (pageUrl === 'settings') renderSettings(await api('/analytics/consent'));
         } catch (error) {
             const target = document.querySelector('.content');
             if (target) status(target.querySelector('.form-status'), error.message, true);
             if (pageUrl === 'home') status(document.querySelector('[data-home-empty]'), 'Dashboard recommendations are unavailable right now.', true);
             if (pageUrl === 'analytics') status(document.querySelector('[data-analytics-consent-status]'), error.message, true);
+            if (pageUrl === 'settings') status(document.querySelector('[data-settings-status]'), error.message, true);
+            if (pageUrl === 'resources') {
+                status(document.querySelector('[data-resource-results]'), 'Resources could not be loaded. Please try again later.', true);
+                const list = document.querySelector('[data-resource-list]');
+                if (list) list.textContent = 'The resource library is temporarily unavailable.';
+            }
             if (pageUrl === 'feedback') status(document.querySelector('[data-feedback-empty]'), 'Community feedback is unavailable right now.', true);
             if (pageUrl === 'sessions') {
                 const list = document.querySelector('[data-session-list]');
@@ -578,6 +704,46 @@
     }, true);
 
     document.addEventListener('click', async event => {
+        const logoutButton = event.target.closest('[data-live-logout]');
+        if (logoutButton) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            logoutButton.disabled = true;
+            logoutButton.setAttribute('aria-busy', 'true');
+            try {
+                await api('/auth/logout', { method: 'POST' });
+                window.location.assign('/');
+            } catch (error) {
+                logoutButton.disabled = false;
+                logoutButton.removeAttribute('aria-busy');
+                const message = document.querySelector('[data-logout-status]');
+                if (message) {
+                    message.textContent = error.message;
+                    message.hidden = false;
+                }
+            }
+            return;
+        }
+
+        const settingsConsentButton = event.target.closest('[data-settings-consent]');
+        if (settingsConsentButton) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            const enabled = settingsConsentButton.dataset.consented !== 'true';
+            settingsConsentButton.disabled = true;
+            try {
+                const consent = await api('/analytics/consent', {
+                    method: 'POST',
+                    body: JSON.stringify({ consented: enabled, consentVersion: 'phase2-v1' })
+                });
+                renderSettings(consent);
+            } catch (error) {
+                settingsConsentButton.disabled = false;
+                status(document.querySelector('[data-settings-status]'), error.message, true);
+            }
+            return;
+        }
+
         const connectButton = event.target.closest('[data-live-connect]');
         if (connectButton) {
             event.preventDefault();

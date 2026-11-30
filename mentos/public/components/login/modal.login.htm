@@ -17,6 +17,9 @@
         <button class="login-back" type="button">← Login options</button>
         <label for="userEmail">School email</label>
         <input class="school-email" id="userEmail" name="email" type="email" autocomplete="username" placeholder="name@cubao.sti.edu.ph" aria-describedby="userEmailHint userEmailError userLoginStatus" required>
+        <div class="email-domain-suggestion" id="userEmailDomainSuggestion" hidden>
+            <button type="button" class="email-domain-suggestion-button" aria-label="Complete email with @cubao.sti.edu.ph">Use <strong>@cubao.sti.edu.ph</strong></button>
+        </div>
         <p class="email-hint" id="userEmailHint">Use an account ending in @cubao.sti.edu.ph.</p>
         <p class="email-error" id="userEmailError" aria-live="polite"></p>
         <label class="terms-acceptance"><input id="acceptTerms" name="acceptTerms" type="checkbox" required><span>I agree to the <a href="#termsDialog" id="openTerms" aria-haspopup="dialog" aria-controls="termsDialog">Terms &amp; Service</a>.</span></label>
@@ -27,6 +30,9 @@
         <button class="login-back" type="button">← Login options</button>
         <label for="studentPasswordEmail">School email</label>
         <input class="school-email" id="studentPasswordEmail" name="email" type="email" autocomplete="username" placeholder="name@cubao.sti.edu.ph" aria-describedby="studentPasswordEmailError studentPasswordError" required>
+        <div class="email-domain-suggestion" id="studentPasswordEmailDomainSuggestion" hidden>
+            <button type="button" class="email-domain-suggestion-button" aria-label="Complete email with @cubao.sti.edu.ph">Use <strong>@cubao.sti.edu.ph</strong></button>
+        </div>
         <p class="email-error" id="studentPasswordEmailError" aria-live="polite"></p>
         <label for="studentPassword">Password</label>
         <input class="school-email" id="studentPassword" name="password" type="password" autocomplete="current-password" required>
@@ -49,7 +55,7 @@
 
 <dialog class="login-dialog" id="passwordSetupDialog" aria-labelledby="passwordSetupTitle" aria-describedby="passwordSetupDescription">
     <div class="dialog-header">
-        <div><h2 id="passwordSetupTitle">Set a password</h2><p id="passwordSetupDescription">Add a password for faster sign-in next time. You can skip this and continue to PALs.</p></div>
+        <div><h2 id="passwordSetupTitle">Set a password</h2><p id="passwordSetupDescription">Create a password to secure your PALs account. You must set it before continuing.</p></div>
     </div>
     <form class="login-form" id="passwordSetupForm" novalidate>
         <label for="newStudentPassword">New password</label>
@@ -59,6 +65,5 @@
         <input class="school-email" id="confirmStudentPassword" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required>
         <p class="email-error" id="passwordSetupError" aria-live="polite"></p>
         <button class="login-submit" type="submit">Set password and continue</button>
-        <button class="password-skip" id="skipPasswordSetup" type="button">Skip for now and continue to PALs</button>
     </form>
 </dialog>

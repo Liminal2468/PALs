@@ -23,6 +23,29 @@
         <article class="stat"><div class="stat-label">Cancelled</div><div class="stat-val" data-session-stat="cancelled">0</div><div class="stat-delta">Cancelled in this demo</div></article>
     </section>
 
+    <section class="session-calendar panel" data-session-calendar aria-labelledby="sessionCalendarTitle">
+        <div class="session-calendar-header">
+            <div>
+                <h2 class="section-title" id="sessionCalendarTitle">Session calendar</h2>
+                <p class="session-calendar-caption" data-calendar-selection role="status" aria-live="polite">Select a date to filter your schedule.</p>
+            </div>
+            <div class="session-calendar-controls">
+                <button class="session-calendar-nav" type="button" data-calendar-prev aria-label="Previous month">‹</button>
+                <h3 data-calendar-month aria-live="polite"></h3>
+                <button class="session-calendar-nav" type="button" data-calendar-next aria-label="Next month">›</button>
+                <button class="session-calendar-today" type="button" data-calendar-today>Today</button>
+            </div>
+        </div>
+        <div class="session-calendar-weekdays" aria-hidden="true">
+            <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+        </div>
+        <div class="session-calendar-days" data-calendar-days role="group" aria-label="Days in the month"></div>
+        <div class="session-calendar-footer">
+            <span class="session-calendar-legend"><span aria-hidden="true"></span>Scheduled sessions</span>
+            <button class="text-button" type="button" data-calendar-clear disabled>Show all dates</button>
+        </div>
+    </section>
+
     <section class="sessions-panel panel" aria-labelledby="sessionsListTitle">
         <div class="section-header sessions-heading">
             <div><h2 class="section-title" id="sessionsListTitle">Your schedule</h2><p class="topbar-sub">Tutor requests appear here after you send one.</p></div>
@@ -38,24 +61,24 @@
         </div>
         <p class="form-status form-status-error" data-session-status-message role="alert" hidden></p>
         <div class="session-list" data-session-list aria-live="polite">
-            <article class="session-card" data-session-card data-session-id="demo-session-self-improvement" data-status="upcoming" data-demo-session>
-                <div class="session-date-block"><span>Today</span><strong>4:00</strong><small>PM</small></div>
+            <article class="session-card" data-session-card data-session-id="demo-session-self-improvement" data-status="upcoming" data-demo-session data-session-day-offset="0">
+                <div class="session-date-block"><span data-session-day-label>Today</span><strong>4:00</strong><small>PM</small></div>
                 <div class="session-card-main">
                     <div class="session-card-top"><span class="tag blue">Self Improvement</span><span class="session-status" data-session-status-label>Upcoming</span></div>
                     <h3>Self Improvement</h3><p>Peer tutor: Prince Alfred Mosante</p><p class="session-card-note">A sample session from the PALs demo schedule.</p>
                 </div>
                 <div class="session-card-actions"><button class="text-button" type="button" data-session-action="complete">Mark complete</button><button class="text-button danger-text" type="button" data-session-action="cancel">Cancel</button></div>
             </article>
-            <article class="session-card" data-session-card data-session-id="demo-session-chemistry" data-status="upcoming" data-demo-session>
-                <div class="session-date-block"><span>Thu</span><strong>2:30</strong><small>PM</small></div>
+            <article class="session-card" data-session-card data-session-id="demo-session-chemistry" data-status="upcoming" data-demo-session data-session-day-offset="1">
+                <div class="session-date-block"><span data-session-day-label>Thu</span><strong>2:30</strong><small>PM</small></div>
                 <div class="session-card-main">
                     <div class="session-card-top"><span class="tag teal">Chemistry</span><span class="session-status" data-session-status-label>Upcoming</span></div>
                     <h3>Chemistry review</h3><p>Peer tutor: Nesabel Nicart</p><p class="session-card-note">A sample session from the PALs demo schedule.</p>
                 </div>
                 <div class="session-card-actions"><button class="text-button" type="button" data-session-action="complete">Mark complete</button><button class="text-button danger-text" type="button" data-session-action="cancel">Cancel</button></div>
             </article>
-            <article class="session-card" data-session-card data-session-id="demo-session-mobile-apps" data-status="upcoming" data-demo-session>
-                <div class="session-date-block"><span>Wed</span><strong>3:00</strong><small>PM</small></div>
+            <article class="session-card" data-session-card data-session-id="demo-session-mobile-apps" data-status="upcoming" data-demo-session data-session-day-offset="7">
+                <div class="session-date-block"><span data-session-day-label>Wed</span><strong>3:00</strong><small>PM</small></div>
                 <div class="session-card-main">
                     <div class="session-card-top"><span class="tag purple">Mobile App Programming 2</span><span class="session-status" data-session-status-label>Upcoming</span></div>
                     <h3>Mobile App Programming 2</h3><p>Peer tutor: Darniel Prince Joe Egenias</p><p class="session-card-note">A sample session from the PALs demo schedule.</p>

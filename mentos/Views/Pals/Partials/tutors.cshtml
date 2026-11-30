@@ -21,6 +21,18 @@
         </div>
     </section>
 
+    <section class="my-learning-requests panel" data-my-learning-requests hidden aria-labelledby="myLearningRequestsTitle">
+        <div class="panel-heading">
+            <div>
+                <h2 id="myLearningRequestsTitle">My open learning requests</h2>
+                <p>Your requests are visible to matched tutors. You can’t accept your own request.</p>
+            </div>
+        </div>
+        <div class="my-learning-request-list" data-my-learning-request-list></div>
+        <p class="empty-state" data-my-learning-requests-empty hidden></p>
+        <p class="form-status form-status-error" data-my-learning-requests-error role="alert" hidden></p>
+    </section>
+
     <section class="tutor-search-panel panel" aria-label="Find tutors">
         <div class="tutor-search-grid">
             <label class="tutor-search-field">Search tutors or subjects
@@ -33,6 +45,8 @@
                     <option value="math">Mathematics</option>
                     <option value="science">Science</option>
                     <option value="research">Research</option>
+                    <option value="self-improvement">Self improvement</option>
+                    <option value="humanities">Humanities</option>
                 </select>
             </label>
             <label class="tutor-search-field">Sort by
