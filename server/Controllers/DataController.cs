@@ -105,10 +105,14 @@ public sealed class DataController : ControllerBase
         if (verification.Email is null || !verification.TermsAccepted)
             return StatusCode(StatusCodes.Status502BadGateway, Error("invalid_login_attempt", "The verification attempt could not be completed."));
 
-        await store.ProvisionStudentAsync(verification.Email, cancellationToken);
-        await store.RecordTermsAcceptanceAsync(verification.Email, TermsVersion, cancellationToken);
         var user = await store.FindUserAsync(verification.Email, cancellationToken);
+        if (user is null)
+        {
+            await store.ProvisionStudentAsync(verification.Email, cancellationToken);
+            user = await store.FindUserAsync(verification.Email, cancellationToken);
+        }
         if (user is null) return Unauthorized(Error("account_not_recognized", "The account is not active."));
+        await store.RecordTermsAcceptanceAsync(verification.Email, TermsVersion, cancellationToken);
         var sessionKey = await store.CreateSessionAsync(user, cancellationToken);
         var passwordSetupRequired = (user.Role is "student" or "tutor" or "tutee")
             && !await identity.HasStudentPasswordAsync(user.Id);
@@ -433,8 +437,8 @@ public sealed class DataController : ControllerBase
                    GROUP_CONCAT(DISTINCT s.name ORDER BY s.name SEPARATOR ', ') AS subjects
             FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id
             LEFT JOIN student_profiles sp ON sp.user_id = u.id
-            LEFT JOIN tutor_subjects ts ON ts.tutor_user_id = u.id
-            LEFT JOIN subjects s ON s.id = ts.subject_id
+            JOIN tutor_subjects ts ON ts.tutor_user_id = u.id AND ts.verification_status = 'verified'
+            JOIN subjects s ON s.id = ts.subject_id
             WHERE u.account_status = 'active' AND r.role_key = 'tutor'
             GROUP BY u.id, u.display_name, sp.grade_level, sp.strand ORDER BY u.display_name
             """, cancellationToken);
@@ -448,13 +452,26 @@ public sealed class DataController : ControllerBase
         if (current.Error is not null) return current.Error;
         if (current.User!.Role != "tutor")
             return Forbidden("Only tutors can browse students seeking peer support.");
+        var verifiedSubjectCount = await store.ScalarAsync(
+            "SELECT COUNT(*) FROM tutor_subjects WHERE tutor_user_id = @user AND verification_status = 'verified'",
+            cancellationToken,
+            ("@user", current.User.Id));
+        if (Convert.ToInt32(verifiedSubjectCount, System.Globalization.CultureInfo.InvariantCulture) == 0)
+            return Forbidden("Tutor subject verification is required to browse students seeking peer support.");
         var rows = await store.QueryAsync("""
             SELECT lr.id AS request_id, u.id AS user_id, u.display_name, sp.grade_level, sp.strand,
                    s.name AS subject, lr.requested_help, lr.current_proficiency, lr.created_at
             FROM learning_requests lr JOIN users u ON u.id = lr.tutee_user_id
             JOIN subjects s ON s.id = lr.subject_id LEFT JOIN student_profiles sp ON sp.user_id = u.id
-            WHERE lr.request_status = 'open' AND u.account_status = 'active' ORDER BY lr.created_at DESC
-            """, cancellationToken);
+            WHERE lr.request_status = 'open' AND u.account_status = 'active' AND u.id <> @user
+              AND EXISTS (
+                  SELECT 1 FROM tutor_subjects ts
+                  WHERE ts.tutor_user_id = @user
+                    AND ts.subject_id = lr.subject_id
+                    AND ts.verification_status = 'verified'
+              )
+            ORDER BY lr.created_at DESC
+            """, cancellationToken, ("@user", current.User.Id));
         return Ok(new { items = rows });
     }
 
@@ -491,6 +508,8 @@ public sealed class DataController : ControllerBase
         var scheduledEnd = ParseDate(String(body, "scheduledEndUtc"));
         if (requestId is null or <= 0 || candidateUserId is null or <= 0)
             return BadRequest(Error("invalid_match", "A valid learning request and recommended user are required."));
+        if (candidateUserId.Value == user.Id)
+            return Conflict(Error("self_match_not_allowed", "You cannot connect with your own account."));
         if (scheduledStart is null || scheduledEnd is null || scheduledStart <= DateTime.UtcNow || scheduledEnd <= scheduledStart)
             return BadRequest(Error("invalid_session_time", "Choose a future start time and an end time after it."));
 
@@ -950,7 +969,7 @@ public sealed class DataController : ControllerBase
             FROM learning_requests lr
             JOIN users tutee ON tutee.id = lr.tutee_user_id AND tutee.account_status = 'active'
             JOIN subjects s ON s.id = lr.subject_id AND s.is_active = TRUE
-            JOIN tutor_subjects ts ON ts.subject_id = lr.subject_id AND ts.verification_status <> 'rejected'
+            JOIN tutor_subjects ts ON ts.subject_id = lr.subject_id AND ts.verification_status = 'verified'
             JOIN users tutor ON tutor.id = ts.tutor_user_id AND tutor.account_status = 'active'
             JOIN user_roles tutor_role ON tutor_role.user_id = tutor.id
             JOIN roles tutor_role_type ON tutor_role_type.id = tutor_role.role_id AND tutor_role_type.role_key = 'tutor'

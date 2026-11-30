@@ -14,17 +14,23 @@ public sealed class DeveloperController : ControllerBase
     private readonly SignInManager<PalIdentityUser> signInManager;
     private readonly UserManager<PalIdentityUser> userManager;
     private readonly MatchingAlgorithmRegistry matchingAlgorithms;
+    private readonly ILogger<DeveloperController> logger;
+    private readonly PalsDataStore dataStore;
 
     public DeveloperController(
         DeveloperIdentityStore identityStore,
         SignInManager<PalIdentityUser> signInManager,
         UserManager<PalIdentityUser> userManager,
-        MatchingAlgorithmRegistry matchingAlgorithms)
+        MatchingAlgorithmRegistry matchingAlgorithms,
+        ILogger<DeveloperController> logger,
+        PalsDataStore dataStore)
     {
         this.identityStore = identityStore;
         this.signInManager = signInManager;
         this.userManager = userManager;
         this.matchingAlgorithms = matchingAlgorithms;
+        this.logger = logger;
+        this.dataStore = dataStore;
     }
 
     [HttpPost("login")]
@@ -90,7 +96,7 @@ public sealed class DeveloperController : ControllerBase
     public IActionResult Session()
     {
         return CurrentIdentity(out var email, out var role)
-            ? Ok(new { data = new { status = "authenticated", email, role } })
+            ? Ok(new { data = new { status = "authenticated", email, role, isPrivileged = DeveloperRolePolicy.IsPrivileged(User) } })
             : Unauthorized(new { error = new { code = "authentication_required", message = "Developer sign-in is required." } });
     }
 
@@ -106,6 +112,24 @@ public sealed class DeveloperController : ControllerBase
     {
         if (!CurrentIdentity(out var email, out var role)) return Unauthorized(new { error = new { code = "authentication_required", message = "Developer sign-in is required." } });
         return Ok(new { data = new { email, display_name = email, role, environment = "local" } });
+    }
+
+    [HttpGet("users")]
+    public async Task<IActionResult> Users(CancellationToken cancellationToken)
+    {
+        if (PrivilegedAuthorizationError() is { } authorizationError) return authorizationError;
+        var users = (await dataStore.ListAccountSummariesAsync(cancellationToken))
+            .Where(IsStudentAccount)
+            .Select(account => new
+            {
+                account.Id,
+                account.Email,
+                displayName = account.DisplayName,
+                accountStatus = account.Status,
+                account.Roles,
+            })
+            .ToArray();
+        return Ok(new { items = users });
     }
 
     [HttpGet("mfa")]
@@ -187,7 +211,7 @@ public sealed class DeveloperController : ControllerBase
     [HttpGet("system/matching-algorithms")]
     public IActionResult MatchingAlgorithms()
     {
-        if (!CurrentIdentity(out _, out _)) return Unauthorized(new { error = new { code = "authentication_required", message = "Developer sign-in is required." } });
+        if (PrivilegedAuthorizationError() is { } authorizationError) return authorizationError;
         var activeId = matchingAlgorithms.ActiveAlgorithm.Id;
         return Ok(new
         {
@@ -206,12 +230,30 @@ public sealed class DeveloperController : ControllerBase
     [HttpPut("system/matching-algorithms/active")]
     public IActionResult SetMatchingAlgorithm([FromBody] MatchingAlgorithmSelectionRequest? request)
     {
-        if (!CurrentIdentity(out _, out _)) return Unauthorized(new { error = new { code = "authentication_required", message = "Developer sign-in is required." } });
+        if (PrivilegedAuthorizationError() is { } authorizationError) return authorizationError;
+        var previousAlgorithmId = matchingAlgorithms.ActiveAlgorithm.Id;
         if (request is null || !matchingAlgorithms.TrySetActive(request.AlgorithmId))
             return BadRequest(new { error = new { code = "invalid_matching_algorithm", message = "Select an available matching algorithm." } });
 
-        return Ok(new { data = new { activeAlgorithmId = matchingAlgorithms.ActiveAlgorithm.Id } });
+        var activeAlgorithmId = matchingAlgorithms.ActiveAlgorithm.Id;
+        logger.LogInformation(
+            "Matching algorithm changed by {ActorId} from {PreviousAlgorithmId} to {ActiveAlgorithmId}",
+            User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "unknown",
+            previousAlgorithmId,
+            activeAlgorithmId);
+        return Ok(new { data = new { activeAlgorithmId } });
     }
+
+    private IActionResult? PrivilegedAuthorizationError()
+    {
+        if (User.Identity?.IsAuthenticated != true) return AuthenticationRequired();
+        return DeveloperRolePolicy.IsPrivileged(User)
+            ? null
+            : StatusCode(StatusCodes.Status403Forbidden, new { error = new { code = "forbidden", message = "Administrator or developer access is required." } });
+    }
+
+    private static bool IsStudentAccount(PalsAccountSummary account) =>
+        !account.Roles.Any(role => role is "admin" or "developer");
 
     private bool CurrentIdentity(out string email, out string role)
     {
