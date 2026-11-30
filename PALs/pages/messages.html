@@ -1,0 +1,64 @@
+<div class="topbar">
+    <div>
+        <div class="topbar-title">Session messages</div>
+        <div class="topbar-sub">Keep tutoring conversations together with their sessions</div>
+    </div>
+    <div class="topbar-actions"><button class="btn-ghost" type="button" data-navigate="pages/sessions.html">View sessions</button></div>
+</div>
+
+<div class="sub-content messages-content">
+    <div class="messages-workspace">
+        <aside class="message-rail" aria-label="Session conversations">
+            <div class="message-rail-heading">
+                <div>
+                    <p class="page-eyebrow">Online tutoring</p>
+                    <h1>Conversations</h1>
+                </div>
+                <span class="message-count" data-message-count>0</span>
+            </div>
+            <label class="message-search-label" for="messageSearch">Find a session</label>
+            <input id="messageSearch" class="message-search" type="search" data-message-search placeholder="Search subject or tutor">
+            <div class="message-conversation-list" data-message-conversation-list aria-label="Choose a session conversation"></div>
+            <p class="message-list-empty" data-message-list-empty hidden>No sessions match your search.</p>
+        </aside>
+
+        <section class="message-thread" aria-label="Session conversation">
+            <div class="message-thread-empty" data-message-selection-empty>
+                <span class="message-empty-icon" aria-hidden="true">···</span>
+                <h2>Select a session</h2>
+                <p>Choose a conversation to plan your online tutoring session and share learning questions.</p>
+            </div>
+
+            <div class="message-thread-active" data-message-thread hidden>
+                <header class="message-thread-header">
+                    <div class="message-peer-avatar" data-message-peer-avatar aria-hidden="true"></div>
+                    <div class="message-thread-title">
+                        <h2 data-message-subject></h2>
+                        <p data-message-peer></p>
+                    </div>
+                    <span class="message-online-label"><span aria-hidden="true"></span>Session chat</span>
+                </header>
+
+                <div class="message-stream" data-message-list role="log" aria-live="polite" aria-relevant="additions text" tabindex="0">
+                    <div class="message-thread-empty-state" data-message-empty>
+                        <h3>Start the conversation</h3>
+                        <p>Send a note about what you would like to work on or confirm your online session plans.</p>
+                    </div>
+                </div>
+
+                <form class="message-composer" data-message-form>
+                    <label class="visually-hidden" for="messageInput">Write a message</label>
+                    <textarea id="messageInput" name="message" rows="2" maxlength="2000" placeholder="Message this session…" required></textarea>
+                    <div class="message-composer-footer">
+                        <span class="message-composer-hint">Enter to send · Shift+Enter for a new line</span>
+                        <button class="btn-primary" type="submit">Send message</button>
+                    </div>
+                    <p class="form-status message-form-status" data-message-status role="status" aria-live="polite"></p>
+                </form>
+            </div>
+        </section>
+    </div>
+
+    <p class="demo-note message-demo-note">Demo only: messages are stored in this browser and are not delivered to tutors. Do not include passwords or sensitive personal information.</p>
+    <p class="help-error message-error" data-message-error role="alert" hidden></p>
+</div>
