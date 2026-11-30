@@ -43,9 +43,26 @@ public sealed class PalsDataStore
                    AS role_key
             FROM users u
             WHERE LOWER(u.email) = LOWER(@email) AND u.account_status = 'active'
+            ORDER BY u.id ASC
             LIMIT 1
             """;
         var rows = await QueryAsync(sql, cancellationToken, ("@email", email.Trim()));
+        if (rows.Count == 0) return null;
+        var row = rows[0];
+        return new PalsUser(Convert.ToInt64(row["id"]), Convert.ToString(row["email"])!, Convert.ToString(row["display_name"])!, Convert.ToString(row["role_key"])!, Convert.ToString(row["account_status"])!);
+    }
+
+    public async Task<PalsUser?> FindUserByIdAsync(long userId, CancellationToken cancellationToken)
+    {
+        var rows = await QueryAsync("""
+            SELECT u.id, u.email, u.display_name, u.account_status,
+                   COALESCE((SELECT r.role_key FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                             WHERE ur.user_id = u.id ORDER BY FIELD(r.role_key, 'admin', 'developer', 'tutor', 'tutee', 'student') LIMIT 1), 'student')
+                   AS role_key
+            FROM users u
+            WHERE u.id = @id AND u.account_status = 'active'
+            LIMIT 1
+            """, cancellationToken, ("@id", userId));
         if (rows.Count == 0) return null;
         var row = rows[0];
         return new PalsUser(Convert.ToInt64(row["id"]), Convert.ToString(row["email"])!, Convert.ToString(row["display_name"])!, Convert.ToString(row["role_key"])!, Convert.ToString(row["account_status"])!);
@@ -292,7 +309,7 @@ public sealed class PalsDataStore
             JOIN roles r ON r.id = ur.role_id AND r.role_key = 'tutor'
             JOIN tutor_subjects ts ON ts.tutor_user_id = u.id AND ts.subject_id = @subject
             WHERE u.id = @tutor AND u.account_status = 'active'
-              AND ts.verification_status <> 'rejected'
+              AND ts.verification_status = 'verified'
             """, cancellationToken,
             ("@subject", subjectId), ("@tutor", tutorUserId));
         if (Convert.ToInt32(eligibleTutor, System.Globalization.CultureInfo.InvariantCulture) == 0)
@@ -659,30 +676,37 @@ public sealed class PalsDataStore
 
     public async Task<long> ProvisionStudentAsync(string email, CancellationToken cancellationToken)
     {
-        await ExecuteAsync("""
+        var normalizedEmail = email.Trim().ToLowerInvariant();
+        await using var connection = new MySqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        await ExecuteTransactionAsync(connection, transaction, """
             INSERT INTO roles (role_key, description) VALUES ('student', 'Student using PALs')
             ON DUPLICATE KEY UPDATE description = VALUES(description)
             """, cancellationToken);
-        await ExecuteAsync("""
+        await ExecuteTransactionAsync(connection, transaction, """
             INSERT INTO users (external_subject, email, display_name, account_status, terms_version, terms_accepted_at)
             VALUES (@subject, @email, @display_name, 'active', NULL, NULL)
             ON DUPLICATE KEY UPDATE
+              id = LAST_INSERT_ID(id),
               terms_accepted_at = IF(terms_version = 'development', NULL, terms_accepted_at),
               terms_version = IF(terms_version = 'development', NULL, terms_version),
               account_status = 'active',
               updated_at = CURRENT_TIMESTAMP(3)
             """, cancellationToken,
-            ("@subject", $"local:{email.ToLowerInvariant()}"),
-            ("@email", email.Trim().ToLowerInvariant()),
+            ("@subject", $"local:{normalizedEmail}"),
+            ("@email", normalizedEmail),
             ("@display_name", DisplayName(email)));
-        var user = await FindUserAsync(email, cancellationToken);
-        if (user is null) throw new InvalidOperationException("The account could not be provisioned.");
-        await ExecuteAsync("""
+        var userId = Convert.ToInt64(await ScalarTransactionAsync(
+            connection, transaction, "SELECT LAST_INSERT_ID()", cancellationToken));
+        await ExecuteTransactionAsync(connection, transaction, """
             INSERT INTO user_roles (user_id, role_id)
             SELECT @user_id, id FROM roles WHERE role_key = 'student'
             AND NOT EXISTS (SELECT 1 FROM user_roles WHERE user_id = @user_id AND role_id = roles.id)
-            """, cancellationToken, ("@user_id", user.Id));
-        return user.Id;
+            """, cancellationToken, ("@user_id", userId));
+        await transaction.CommitAsync(cancellationToken);
+        return userId;
     }
 
     public Task<int> RecordTermsAcceptanceAsync(string email, string termsVersion, CancellationToken cancellationToken) =>
@@ -702,8 +726,18 @@ public sealed class PalsDataStore
 
     public async Task<PalsUser?> FindSessionUserAsync(string token, CancellationToken cancellationToken)
     {
-        var rows = await QueryAsync("SELECT JSON_UNQUOTE(JSON_EXTRACT(session_data, '$.Email')) AS email FROM web_sessions WHERE session_key = @key AND expires_at > UTC_TIMESTAMP(3) LIMIT 1", cancellationToken, ("@key", token));
-        var email = rows.SingleOrDefault()?["email"]?.ToString();
+        var rows = await QueryAsync("""
+            SELECT JSON_UNQUOTE(JSON_EXTRACT(session_data, '$.Id')) AS user_id,
+                   JSON_UNQUOTE(JSON_EXTRACT(session_data, '$.Email')) AS email
+            FROM web_sessions
+            WHERE session_key = @key AND expires_at > UTC_TIMESTAMP(3)
+            LIMIT 1
+            """, cancellationToken, ("@key", token));
+        var row = rows.SingleOrDefault();
+        if (row is null) return null;
+        if (long.TryParse(Convert.ToString(row["user_id"]), out var userId))
+            return await FindUserByIdAsync(userId, cancellationToken);
+        var email = Convert.ToString(row["email"]);
         return string.IsNullOrWhiteSpace(email) ? null : await FindUserAsync(email, cancellationToken);
     }
 

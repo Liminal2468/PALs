@@ -105,3 +105,13 @@ The .NET DBSERV host reads non-secret settings from `server/config.yaml` and
 reads `DB_PASSWORD`, `HOST_SHARED_KEY`, and `SHARED_SECRET` from `server/.env`
 or the process environment. Mentos reads the matching `HOST_SHARED_KEY` from
 `mentos/.env`.
+
+## Restore unique PALs email accounts
+
+After applying all earlier schema migrations, stop DBSERV, take a database
+backup, and run `schema_v10_unique_user_emails.sql` with a MariaDB
+administrator. The migration consolidates duplicate user references and
+normalizes email casing/whitespace, then restores the case-insensitive unique
+email index. It aborts rather than
+silently merging accounts with conflicting account states or privileged
+roles. Restart DBSERV only after verifying the migration completed.

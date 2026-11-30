@@ -72,6 +72,9 @@ public static class MatchingScorer
 
     public static MatchingScore? Score(MatchingPair pair, string algorithmId)
     {
+        if (!string.Equals(pair.TutorVerificationStatus, "verified", StringComparison.OrdinalIgnoreCase))
+            return null;
+
         var gap = pair.CurrentProficiency is int current ? pair.TutorProficiency - current : (int?)null;
         if (gap is <= 0) return null;
 

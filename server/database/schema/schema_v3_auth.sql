@@ -4,8 +4,7 @@ USE devpals; -- replace this back to 'palsysdb' before being synced to the serve
 
 ALTER TABLE users
   MODIFY external_subject VARCHAR(191) NULL,
-  DROP INDEX uq_users_external_subject,
-  DROP INDEX uq_users_email;
+  DROP INDEX uq_users_external_subject;
 
 INSERT INTO roles (role_key, description)
 VALUES

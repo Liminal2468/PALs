@@ -535,6 +535,19 @@ main{
 .telemetry-bar{background:var(--bg-stat);border-radius:999px;height:8px;min-width:180px;overflow:hidden}
 .telemetry-bar span{background:var(--accent);border-radius:inherit;display:block;height:100%;transition:width .25s ease;width:0}
 .sr-only{height:1px;margin:-1px;overflow:hidden;position:absolute;width:1px;clip:rect(0,0,0,0)}
+.nav-item[data-privileged-only][hidden]{display:none}
+.user-directory-toolbar{align-items:flex-end;display:flex;gap:18px;justify-content:space-between;margin-bottom:16px}
+.user-directory-search{display:grid;gap:6px;max-width:420px;width:100%}
+.user-directory-search span{color:var(--text-secondary);font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+.user-directory-search input{background:var(--bg-surface);border:1px solid var(--border);border-radius:8px;color:var(--text-primary);font:inherit;min-height:40px;padding:8px 11px;width:100%}
+.user-directory-search input:focus-visible{border-color:var(--accent);outline:2px solid color-mix(in srgb,var(--accent) 25%,transparent);outline-offset:1px}
+.user-directory-table{min-width:680px}
+.user-directory-table td:first-child{color:var(--text-secondary);font-variant-numeric:tabular-nums}
+.user-directory-table td:nth-child(2){font-weight:600}
+.user-directory .form-status{margin:0}
+@media (max-width: 640px){
+    .user-directory-toolbar{align-items:stretch;flex-direction:column;gap:8px}
+}
 
 .stat{
     background:var(--bg-stat);

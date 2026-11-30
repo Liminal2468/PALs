@@ -18,6 +18,7 @@ server/bin/
 .keys/
 /server/config.yaml
 /mentos/config.yaml
+/mentos/publish/
 
 # misc
 ho/

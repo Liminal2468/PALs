@@ -1,0 +1,40 @@
+<div class="topbar">
+    <div>
+        <div class="topbar-title">Student users</div>
+        <div class="topbar-sub">Registered student accounts and their current status</div>
+    </div>
+</div>
+<div class="sub-content telemetry-page">
+    <section class="home-section">
+        <div class="section-header">
+            <div>
+                <h2 class="section-title">Account directory</h2>
+                <p class="topbar-sub">Read-only student account list</p>
+            </div>
+        </div>
+        <div class="panel user-directory">
+            <div class="user-directory-toolbar">
+                <label class="user-directory-search">
+                    <span>Filter accounts</span>
+                    <input type="search" data-student-filter placeholder="Name, email, ID, or role">
+                </label>
+                <p class="form-status" role="status" aria-live="polite" data-student-user-status>Loading student accounts…</p>
+            </div>
+            <div class="telemetry-table-wrap">
+                <table class="telemetry-table user-directory-table">
+                    <caption class="sr-only">Registered student accounts</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">ID</th>
+                            <th scope="col">Student</th>
+                            <th scope="col">Email</th>
+                            <th scope="col">Roles</th>
+                            <th scope="col">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody data-student-users></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+</div>

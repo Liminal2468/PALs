@@ -93,7 +93,65 @@ document.addEventListener('DOMContentLoaded', async () => {
         initializeFeedback();
         initializeProfile();
         initializeDeveloperSystem();
+        void initializeDeveloperUsers();
         void initializeTelemetry();
+    }
+
+    async function initializeDeveloperUsers() {
+        const tableBody = content.querySelector('[data-student-users]');
+        if (!tableBody) return;
+        const status = content.querySelector('[data-student-user-status]');
+        const filter = content.querySelector('[data-student-filter]');
+        try {
+            const response = await fetch('/dev/users', { cache: 'no-store' });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(result?.error?.message || `HTTP ${response.status}`);
+            const users = Array.isArray(result?.items) ? result.items : [];
+
+            const render = () => {
+                const term = filter?.value.trim().toLocaleLowerCase() || '';
+                const visibleUsers = users.filter(user => [
+                    user?.id,
+                    user?.displayName,
+                    user?.email,
+                    ...(Array.isArray(user?.roles) ? user.roles : [])
+                ].some(value => String(value ?? '').toLocaleLowerCase().includes(term)));
+                const rows = visibleUsers.map(user => {
+                    const row = document.createElement('tr');
+                    [
+                        user?.id,
+                        user?.displayName,
+                        user?.email,
+                        Array.isArray(user?.roles) ? user.roles.join(', ') : 'student',
+                        user?.accountStatus
+                    ].forEach(value => {
+                        const cell = document.createElement('td');
+                        cell.textContent = String(value ?? '—');
+                        row.append(cell);
+                    });
+                    return row;
+                });
+                tableBody.replaceChildren(...rows);
+                if (status) status.textContent = `${visibleUsers.length} of ${users.length} student account(s) shown.`;
+                if (users.length === 0) {
+                    const row = document.createElement('tr');
+                    const cell = document.createElement('td');
+                    cell.colSpan = 5;
+                    cell.textContent = 'No student accounts found.';
+                    row.append(cell);
+                    tableBody.replaceChildren(row);
+                }
+            };
+
+            filter?.addEventListener('input', render);
+            render();
+        } catch (error) {
+            if (status) {
+                status.textContent = `Student accounts could not be loaded: ${error.message}`;
+                status.classList.add('form-status-error');
+            }
+            console.error('Unable to load student accounts:', error);
+        }
     }
 
     async function initializeDeveloperSystem() {
@@ -1025,6 +1083,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             const result = await response.json();
             const email = result?.data?.email;
             if (typeof email !== 'string' || !email) throw new Error('Developer session response was invalid.');
+            const canManageUsers = result?.data?.isPrivileged === true;
+            document.querySelectorAll('[data-privileged-only]').forEach(item => {
+                item.hidden = !canManageUsers;
+            });
             updateHeader({ displayName: email, grade: 'Developer', section: 'API' });
             document.getElementById('developerLogout')?.addEventListener('click', async () => {
                 await fetch('/dev/logout', { method: 'POST' }).catch(() => {});

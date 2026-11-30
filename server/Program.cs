@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.DataProtection;
+using Palsys.Server;
 using Palsys.Server.Configuration;
 using Palsys.Server.Data;
 using Palsys.Server.Identity;
@@ -73,6 +74,29 @@ if (args.Length == 3 && args[0].Equals("--seed-developer", StringComparison.Ordi
     if (string.IsNullOrEmpty(password)) throw new InvalidOperationException("A non-empty password is required.");
     await using var seedScope = app.Services.CreateAsyncScope();
     await DeveloperIdentitySeed.RunAsync(args[1], password, args[2], seedScope.ServiceProvider, builder.Configuration);
+    return;
+}
+
+if (args.Length == 2 && args[0].Equals("--register-dev", StringComparison.Ordinal))
+{
+    Console.Write("password: ");
+    var password = ReadPassword();
+    if (string.IsNullOrEmpty(password)) throw new InvalidOperationException("A non-empty password is required.");
+    await using var registerScope = app.Services.CreateAsyncScope();
+    await DeveloperIdentitySeed.RunAsync(
+        args[1],
+        password,
+        "developer",
+        registerScope.ServiceProvider,
+        builder.Configuration,
+        allowExistingIdentity: false);
+    return;
+}
+
+if (args.Length > 0 && args[0].Equals("--cli", StringComparison.Ordinal))
+{
+    await using var cliScope = app.Services.CreateAsyncScope();
+    Environment.ExitCode = await ServerCli.RunAsync(args[1..], cliScope.ServiceProvider);
     return;
 }
 

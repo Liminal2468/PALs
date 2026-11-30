@@ -122,6 +122,28 @@ The command prompts for the password and stores only an ASP.NET Identity hash.
 It also creates or updates the linked PALs account and role. Do not put the
 password in a command line, SQL file, `.env`, or source archive.
 
+For routine developer registration, use the safer local commands from the
+server checkout:
+
+```bash
+./src/register dev developer@example.edu
+./src/register list
+./src/userctrl list
+./src/userctrl read USERID
+```
+
+The registration prompt reads the password without echo and refuses to replace
+an existing Identity account's password. The list output reports only whether
+a password hash exists, never the hash itself. `userctrl read` shows retained
+login-session timestamps, learning sessions, and available account/session
+audit events; logout deletes login-session rows, and the current schema does
+not track last-seen time or device/user-agent details. These local commands
+require database access through the server configuration.
+
+Admins and developers can also view the read-only student directory in the
+developer dashboard. Tutor/tutee-only identities do not receive the directory
+navigation or API data.
+
 ## Database schemas
 
 The active schemas are under [`database/schema/`](database/schema/). The v1

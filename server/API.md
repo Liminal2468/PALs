@@ -49,7 +49,7 @@ routes require the Mentos session cookie and a reachable DBSERV database.
 | POST | `/api/v1/auth/login` | Validates the school email and accepted terms; existing password accounts are directed to password entry, other accounts receive an email code |
 | POST | `/api/v1/verify` | Verifies the six-digit email code using the pending cookie, then provisions/finds the PALs account and creates a DBSERV session |
 | POST | `/api/v1/auth/resend` | Resends a code for the active pending attempt and replaces its HttpOnly cookie on success |
-| POST | `/api/v1/auth/password` | Sets the current student's optional password after email verification |
+| POST | `/api/v1/auth/password` | Sets the current student's required password after first email verification |
 | POST | `/api/v1/auth/password/login` | Verifies an existing student/tutor/tutee password and starts email-code verification; does not create a session by itself |
 | POST | /api/v1/auth/admin/login | Verifies an Identity-backed admin/developer password, then verifies `mfaCode` when TOTP is enabled, and creates a DBSERV session |
 | GET | /api/v1/session | Returns the current persisted DBSERV session account |
@@ -59,7 +59,7 @@ routes require the Mentos session cookie and a reachable DBSERV database.
 For an active account with a configured password, sign-in requires the password
 first and a six-digit email code second. Accounts without a password, including
 new accounts, begin with email verification; after the first successful
-verification, setting a password is optional and users may skip to `/pals`.
+verification, setting a password is required before continuing to `/pals`.
 OAuth authorization and provider callback flows are not implemented. The local
 student identifier must contain at least six digits, enforced by the HOST and
 DBSERV policy.
@@ -105,7 +105,8 @@ cooldown; `POST /api/v1/auth/resend` creates a new attempt for the existing
 pending login.
 `POST /api/v1/verify` accepts `{"code":"123456"}` and, on success, replaces
 the pending cookie with the regular session cookie. If no student password is
-configured, the response includes `passwordSetupRequired: true`. Codes are
+configured, the response includes `passwordSetupRequired: true`, and the
+password setup dialog cannot be dismissed. Codes are
 derived per user from `SHARED_SECRET`, bound to the login attempt, checked with
 the configured TOTP drift window, and accepted only once. The pending attempt
 expires at the earlier of `PENDING_TTL` and the TOTP code's validity window.
@@ -280,6 +281,7 @@ The DBSERV developer interface has a separate Identity-cookie flow:
 | GET | /dev/session | Reads the developer Identity session |
 | POST | /dev/logout | Signs out the developer Identity cookie |
 | GET | /dev/profile | Reads the authenticated developer profile |
+| GET | /dev/users | Lists student account summaries; admin/developer Identity roles only |
 | GET | /dev/mfa | Reads the current account's TOTP status |
 | POST | /dev/mfa/setup | Creates an `otpauth://` setup URI and manual key for the authenticated account |
 | POST | /dev/mfa/confirm | Verifies the setup code, enables TOTP, and returns one-time recovery codes |
