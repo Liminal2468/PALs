@@ -1,5 +1,6 @@
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.HttpOverrides;
 using Mentos.Host.Webend;
 using Mentos.Host.Configuration;
 
@@ -20,6 +21,16 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
     WebRootPath = "public"
 });
 
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = 1;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+    options.KnownProxies.Add(System.Net.IPAddress.Loopback);
+    options.KnownProxies.Add(System.Net.IPAddress.IPv6Loopback);
+});
+builder.Services.AddHttpsRedirection(options => options.HttpsPort = 443);
 builder.WebHost.UseUrls(
     $"http://{Environment.GetEnvironmentVariable("BIND_ADDRESS") ?? "127.0.0.1"}:{Environment.GetEnvironmentVariable("PORT") ?? "8000"}");
 builder.Services.AddControllersWithViews();
@@ -51,12 +62,15 @@ builder.Services.AddRateLimiter(options =>
 builder.Services.AddHttpClient("dbserv", client =>
 {
     client.BaseAddress = new Uri(Environment.GetEnvironmentVariable("DBSERV_URL") ?? "http://127.0.0.1:8100");
-    client.Timeout = TimeSpan.FromSeconds(10);
+    client.Timeout = TimeSpan.FromSeconds(30);
 });
 builder.Services.AddSingleton<HostDbservClient>();
 
 var app = builder.Build();
 
+app.UseForwardedHeaders();
+if (!app.Environment.IsDevelopment())
+    app.UseHttpsRedirection();
 app.UseExceptionHandler();
 app.UseRouting();
 app.UseWebendIsolation();

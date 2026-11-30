@@ -1,5 +1,5 @@
 async function initializeLogin() {
-    const componentVersion = "20261122-password-otp";
+    const componentVersion = "20261128-email-domain-suggestion";
     const [loginComponent, verifyComponent] = await Promise.all([
         fetch(`/components/login/modal.login.htm?v=${componentVersion}`, { cache: "no-store" }).then(response => response.ok ? response.text() : Promise.reject(new Error("Login component unavailable."))),
         fetch(`/components/login/modal.verify.html?v=${componentVersion}`, { cache: "no-store" }).then(response => response.ok ? response.text() : Promise.reject(new Error("Verification component unavailable.")))
@@ -34,6 +34,16 @@ const verifyResendStatus = document.getElementById("verifyResendStatus");
 const passwordSetupDialog = document.getElementById("passwordSetupDialog");
 const passwordSetupForm = document.getElementById("passwordSetupForm");
 const schoolEmailDomain = "@cubao.sti.edu.ph";
+bindSchoolEmailSuggestion(
+    userEmail,
+    document.getElementById("userEmailDomainSuggestion"),
+    document.querySelector("#userEmailDomainSuggestion button")
+);
+bindSchoolEmailSuggestion(
+    studentPasswordEmail,
+    document.getElementById("studentPasswordEmailDomainSuggestion"),
+    document.querySelector("#studentPasswordEmailDomainSuggestion button")
+);
 let adminMfaRequired = false;
 let verificationCodeLength = 6;
 let resendTimer = null;
@@ -62,6 +72,26 @@ function validateSchoolEmail(input, errorElement) {
     input.setCustomValidity(error);
     errorElement.textContent = error;
     return !error && input.validity.valid;
+}
+
+function bindSchoolEmailSuggestion(input, suggestion, button) {
+    const updateSuggestion = () => {
+        const value = input.value.trim();
+        const atIndex = value.lastIndexOf("@");
+        suggestion.hidden = atIndex <= 0 || value.toLowerCase().endsWith(schoolEmailDomain);
+    };
+
+    input.addEventListener("input", updateSuggestion);
+    button.addEventListener("click", () => {
+        const value = input.value.trim();
+        const atIndex = value.lastIndexOf("@");
+        if (atIndex <= 0) return;
+        input.value = `${value.slice(0, atIndex)}${schoolEmailDomain}`;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+    });
+    updateSuggestion();
 }
 
 function validateAdminEmail(input, errorElement) {
@@ -357,13 +387,9 @@ verifyForm.addEventListener("submit", async (event) => {
     }
 });
 
-document.getElementById("skipPasswordSetup").addEventListener("click", () => {
-    passwordSetupDialog.close();
-    window.location.assign("/pals");
-});
 passwordSetupDialog.addEventListener("cancel", event => {
     event.preventDefault();
-    document.getElementById("skipPasswordSetup").click();
+    document.getElementById("newStudentPassword").focus();
 });
 
 passwordSetupForm.addEventListener("submit", async event => {
