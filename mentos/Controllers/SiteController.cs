@@ -13,6 +13,7 @@ public sealed class SiteController : Controller
             ["tutors"] = "/Views/Pals/Partials/tutors.cshtml",
             ["tutees"] = "/Views/Pals/Partials/tutees.cshtml",
             ["sessions"] = "/Views/Pals/Partials/sessions.cshtml",
+            ["messages"] = "/Views/Pals/Partials/messages.cshtml",
             ["resources"] = "/Views/Pals/Partials/resources.cshtml",
             ["analytics"] = "/Views/Pals/Partials/analytics.cshtml",
             ["settings"] = "/Views/Pals/Partials/settings.cshtml",

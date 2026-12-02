@@ -158,6 +158,9 @@ or shared secrets in YAML, source control, or logs.
 | GET | /api/v1/sessions | Lists sessions visible to the current user |
 | POST | /api/v1/sessions | Connection alias; requires a valid request, matched peer, and explicit start/end time |
 | PATCH | /api/v1/sessions/{id} | Applies validated status transitions; only the invited peer can confirm a requested session, and each transition is audited |
+| GET | /api/v1/chat/conversations | Lists the current user's study-session conversations |
+| GET | /api/v1/chat/conversations/{id}/messages | Reads paginated messages for a conversation member |
+| POST | /api/v1/chat/conversations/{id}/messages | Persists and returns a message; requires a client UUID, blocks configured explicit language with 422, is idempotent per sender, and queues up to 50 pending writes per account at no more than 5 sends/second |
 | GET | /api/v1/dashboard | Returns live account dashboard aggregates |
 
 ### Calendar schedule
@@ -240,6 +243,9 @@ X-Pals-Host-Key; user-scoped routes also require X-Pals-Session.
 | GET | /internal/v1/tutees | Lists open tutee requests |
 | GET/POST | /internal/v1/learning-requests | Reads or creates learning requests |
 | GET/POST/PATCH | /internal/v1/sessions | Reads or updates sessions; POST aliases the validated connection flow |
+| GET | /internal/v1/chat/conversations | Lists persistent conversations for the authenticated session participant |
+| GET | /internal/v1/chat/conversations/{id}/messages | Reads up to 100 newest visible messages for a conversation member; optional `beforeMessageId` cursor |
+| POST | /internal/v1/chat/conversations/{id}/messages | Persists a moderated message for a conversation member; requires a client UUID, limits text to 2,000 characters, and queues up to 50 pending writes per account at no more than 5 sends/second |
 | GET | /internal/v1/analytics/consent | Returns the current account's active consent status |
 | POST | /internal/v1/analytics/consent | Grants or withdraws analytics participation |
 | GET/POST/PATCH/DELETE | /internal/v1/schedule | Reads, creates, updates, or deactivates calendar events |
@@ -266,7 +272,10 @@ GET /connect/health
 GET /chat/health
 ```
 
-/connect/health is a liveness check only. Tutor/tutee recommendations are
+/connect/health and /chat/health are liveness checks only. Persistent chat is
+implemented separately at /internal/v1/chat/conversations and its message
+routes, and is exposed through authenticated Mentos /api/v1 routes.
+Tutor/tutee recommendations are
 implemented separately at /internal/v1/connect/recommendations and exposed
 to browsers through the authenticated Mentos /api/v1 routes.
 
@@ -282,6 +291,9 @@ The DBSERV developer interface has a separate Identity-cookie flow:
 | POST | /dev/logout | Signs out the developer Identity cookie |
 | GET | /dev/profile | Reads the authenticated developer profile |
 | GET | /dev/users | Lists student account summaries; admin/developer Identity roles only |
+| GET | /dev/database | Checks the live database connection and returns table inventory with 14-day activity series; admin/developer Identity roles only |
+| GET | /dev/database/tables/{tableName} | Reads a paginated table view; writes and credential/session data are excluded; admin/developer Identity roles only |
+| GET | /dev/resources | Lists the latest 100 resource summaries for the developer dashboard; admin/developer Identity roles only |
 | GET | /dev/mfa | Reads the current account's TOTP status |
 | POST | /dev/mfa/setup | Creates an `otpauth://` setup URI and manual key for the authenticated account |
 | POST | /dev/mfa/confirm | Verifies the setup code, enables TOTP, and returns one-time recovery codes |
@@ -301,12 +313,19 @@ Active schema files are under database/schema/:
 | schema_v7_sessions_schedule.sql | Persistent HOST sessions and calendar events |
 | schema_v8_mfa.sql | Short-lived hashed TOTP replay protection |
 | schema_v9_profile_management.sql | Profile bio/section/preferences, account and session audits, and safe page metadata |
+| schema_v10_unique_user_emails.sql | Consolidates duplicate local-school accounts and enforces unique email addresses |
+| schema_v11_chat.sql | Ensures the messages table exists, links study sessions to conversations, backfills participants, and adds client message idempotency IDs |
 
 These scripts are not applied automatically. The runtime dbpals account should
 retain application CRUD privileges; use a separate migration administrator to
 apply schema changes. Identity login requires v5 and a seeded Identity account;
 the persisted HOST session and schedule routes require v7; the complete
 profile, management, audit, and page metadata routes require v9.
+Persistent chat requires schema v11. Session creation also creates its
+conversation and participant memberships in the same transaction. Chat reads
+and writes are member-only; writes use client UUID idempotency and a 2,000
+character input limit. Read routes are limited to 60 requests per minute and
+message writes to 12 per minute, per hashed session key.
 
 The v9 migration stores page metadata only. It does not permit arbitrary file
 paths, HTML uploads, source-file reads, or public access to server internals.

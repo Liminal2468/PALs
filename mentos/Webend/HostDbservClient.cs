@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Mentos.Host.Webend;
@@ -42,8 +43,121 @@ public sealed class HostDbservClient
         }
     }
 
+    public async Task<DbservResponse> SendMultipartAsync(
+        HttpMethod method,
+        string path,
+        IFormFile file,
+        IReadOnlyDictionary<string, string> fields,
+        CancellationToken cancellationToken,
+        string? sessionKey = null)
+    {
+        if (string.IsNullOrWhiteSpace(sharedKey))
+            return new DbservResponse(HttpStatusCode.ServiceUnavailable, "{\"error\":{\"code\":\"dbserv_not_configured\",\"message\":\"The HOST-to-DBSERV shared key is not configured.\"}}", "application/json");
+
+        using var request = new HttpRequestMessage(method, path);
+        request.Headers.Add("X-Pals-Host-Key", sharedKey);
+        if (!string.IsNullOrWhiteSpace(sessionKey)) request.Headers.Add("X-Pals-Session", sessionKey);
+        var content = new MultipartFormDataContent();
+        foreach (var (name, value) in fields)
+            content.Add(new StringContent(value), name);
+        content.Add(
+            new StreamContent(file.OpenReadStream()),
+            "File",
+            Path.GetFileName(file.FileName.Replace('\\', '/')));
+        request.Content = content;
+        try
+        {
+            using var response = await clients.CreateClient("dbserv").SendAsync(request, cancellationToken);
+            var responseContent = await response.Content.ReadAsStringAsync(cancellationToken);
+            return new DbservResponse(response.StatusCode, responseContent, response.Content.Headers.ContentType?.ToString() ?? "application/json");
+        }
+        catch (HttpRequestException)
+        {
+            return new DbservResponse(HttpStatusCode.BadGateway, "{\"error\":{\"code\":\"dbserv_unreachable\",\"message\":\"The database service could not be reached.\"}}", "application/json");
+        }
+        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return new DbservResponse(HttpStatusCode.GatewayTimeout, "{\"error\":{\"code\":\"dbserv_timeout\",\"message\":\"The database service did not respond in time.\"}}", "application/json");
+        }
+    }
+
+    public async Task<DbservFileResponse> SendFileAsync(
+        string path,
+        CancellationToken cancellationToken,
+        string? sessionKey = null)
+    {
+        if (string.IsNullOrWhiteSpace(sharedKey))
+            return DbservFileResponse.Error(HttpStatusCode.ServiceUnavailable, "{\"error\":{\"code\":\"dbserv_not_configured\",\"message\":\"The HOST-to-DBSERV shared key is not configured.\"}}");
+
+        var request = new HttpRequestMessage(HttpMethod.Get, path);
+        request.Headers.Add("X-Pals-Host-Key", sharedKey);
+        if (!string.IsNullOrWhiteSpace(sessionKey)) request.Headers.Add("X-Pals-Session", sessionKey);
+        try
+        {
+            var response = await clients.CreateClient("dbserv").SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                var errorContent = await response.Content.ReadAsStringAsync(cancellationToken);
+                var contentType = response.Content.Headers.ContentType?.ToString() ?? "application/json";
+                response.Dispose();
+                request.Dispose();
+                return DbservFileResponse.Error(response.StatusCode, errorContent, contentType);
+            }
+
+            var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            var contentDisposition = response.Content.Headers.ContentDisposition;
+            var fileName = contentDisposition?.FileNameStar ?? contentDisposition?.FileName;
+            if (!string.IsNullOrWhiteSpace(fileName))
+                fileName = Path.GetFileName(fileName.Trim('"').Replace('\\', '/'));
+            var responseContentType = response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream";
+            return new DbservFileResponse(response.StatusCode, stream, responseContentType, fileName, null, response, request);
+        }
+        catch (HttpRequestException)
+        {
+            request.Dispose();
+            return DbservFileResponse.Error(HttpStatusCode.BadGateway, "{\"error\":{\"code\":\"dbserv_unreachable\",\"message\":\"The database service could not be reached.\"}}");
+        }
+        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            request.Dispose();
+            return DbservFileResponse.Error(HttpStatusCode.GatewayTimeout, "{\"error\":{\"code\":\"dbserv_timeout\",\"message\":\"The database service did not respond in time.\"}}");
+        }
+    }
+
     public static IActionResult ToActionResult(ControllerBase controller, DbservResponse response) =>
         new ContentResult { StatusCode = (int)response.StatusCode, ContentType = response.ContentType, Content = response.Content };
 }
 
 public sealed record DbservResponse(HttpStatusCode StatusCode, string Content, string ContentType);
+
+public sealed class DbservFileResponse(
+    HttpStatusCode statusCode,
+    Stream? stream,
+    string contentType,
+    string? fileName,
+    string? errorContent,
+    HttpResponseMessage? response,
+    HttpRequestMessage? request) : IDisposable
+{
+    public HttpStatusCode StatusCode { get; } = statusCode;
+    public Stream? Stream { get; } = stream;
+    public string ContentType { get; } = contentType;
+    public string? FileName { get; } = fileName;
+    public string? ErrorContent { get; } = errorContent;
+
+    public static DbservFileResponse Error(
+        HttpStatusCode statusCode,
+        string content,
+        string contentType = "application/json") =>
+        new(statusCode, null, contentType, null, content, null, null);
+
+    public void Dispose()
+    {
+        Stream?.Dispose();
+        response?.Dispose();
+        request?.Dispose();
+    }
+}

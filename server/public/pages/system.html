@@ -7,6 +7,20 @@
         <div class="panel" data-system-algorithms><p class="topbar-sub">Loading configured algorithms…</p></div>
     </section>
     <section class="home-section">
+        <div class="section-header"><div><h2 class="section-title">Chat moderation</h2><p class="topbar-sub">Choose how outgoing chat messages are moderated.</p></div></div>
+        <div class="panel">
+            <div class="app-form moderation-settings">
+                <label for="moderationType">Moderation type
+                    <select id="moderationType" name="moderationType" aria-describedby="moderationTypeHelp">
+                        <option value="normal" selected>Normal</option>
+                        <option value="ai" disabled>AI moderate — Not implemented</option>
+                    </select>
+                </label>
+                <p class="form-status" id="moderationTypeHelp">Normal uses the current built-in language filter. AI moderate is unavailable until implemented.</p>
+            </div>
+        </div>
+    </section>
+    <section class="home-section">
         <div class="section-header"><div><h2 class="section-title">Platform services</h2><p class="topbar-sub">Service controls will appear as backend contracts become available.</p></div></div>
         <div class="panel"><p class="topbar-sub">No controls are enabled yet.</p></div>
     </section>

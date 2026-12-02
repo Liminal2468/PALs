@@ -6,6 +6,51 @@ namespace Palsys.Server.Data;
 
 public sealed record PalsUser(long Id, string Email, string DisplayName, string Role, string Status);
 public sealed record PalsAccountSummary(long Id, string Email, string DisplayName, string Status, IReadOnlyList<string> Roles);
+public sealed record DatabaseTableOverview(string Name, long? EstimatedRows, string? ActivityColumn, IReadOnlyList<long>? RecentActivity);
+public sealed record DatabaseOverview(string ServerVersion, long TableCount, IReadOnlyList<DatabaseTableOverview> Tables);
+public sealed record DatabaseTableColumn(string Name, string DataType, bool IsNullable);
+public sealed record DatabaseTablePage(
+    string Name,
+    long TotalRows,
+    int Page,
+    int PageSize,
+    string? ActivityColumn,
+    IReadOnlyList<DatabaseTableColumn> Columns,
+    IReadOnlyList<Dictionary<string, object?>> Rows);
+public sealed record ChatConversation(
+    long Id,
+    string Subject,
+    string SessionStatus,
+    DateTime ScheduledStartUtc,
+    string? PeerName,
+    string? PeerRole,
+    long? LastMessageId,
+    string? LastMessage,
+    DateTime? LastMessageSentAt);
+public sealed record ChatMessage(
+    long Id,
+    string? ClientMessageId,
+    long ConversationId,
+    long SenderUserId,
+    string SenderName,
+    string Message,
+    DateTime SentAt)
+{
+    public string SenderRole { get; init; } = "student";
+    public IReadOnlyList<ChatMessageReaction> Reactions { get; init; } = [];
+}
+public sealed record ChatMessageReaction(string Reaction, int Count, bool ReactedByMe);
+
+public enum ChatMessageWriteStatus
+{
+    Created,
+    Duplicate,
+    ClientMessageIdConflict,
+    ConversationClosed,
+    ConversationNotFound,
+}
+
+public sealed record ChatMessageWriteResult(ChatMessageWriteStatus Status, ChatMessage? Message);
 
 public enum SessionStatusUpdateResult
 {
@@ -17,6 +62,29 @@ public enum SessionStatusUpdateResult
 
 public sealed class PalsDataStore
 {
+    private const int DatabaseActivityWindowDays = 14;
+    private const int DatabaseTablePageSize = 25;
+    private const int DatabaseMaximumPage = 1000;
+    private const int DatabaseMaximumCellLength = 500;
+    private const int ChatAuditRetentionDays = 90;
+    private static readonly HashSet<string> RestrictedDatabaseTables = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "admin_credentials",
+        "auth_attempts",
+        "auth_identities",
+        "developer_credentials",
+        "web_sessions",
+    };
+    private static readonly string[] ActivityColumnPriority =
+    [
+        "sent_at",
+        "occurred_at",
+        "created_at",
+        "updated_at",
+        "joined_at",
+        "on_date",
+    ];
+
     private readonly string connectionString;
 
     public PalsDataStore(IConfiguration configuration)
@@ -42,11 +110,11 @@ public sealed class PalsDataStore
                              WHERE ur.user_id = u.id ORDER BY FIELD(r.role_key, 'admin', 'developer', 'tutor', 'tutee', 'student') LIMIT 1), 'student')
                    AS role_key
             FROM users u
-            WHERE LOWER(u.email) = LOWER(@email) AND u.account_status = 'active'
+            WHERE u.email = @email AND u.account_status = 'active'
             ORDER BY u.id ASC
             LIMIT 1
             """;
-        var rows = await QueryAsync(sql, cancellationToken, ("@email", email.Trim()));
+        var rows = await QueryAsync(sql, cancellationToken, ("@email", email.Trim().ToLowerInvariant()));
         if (rows.Count == 0) return null;
         var row = rows[0];
         return new PalsUser(Convert.ToInt64(row["id"]), Convert.ToString(row["email"])!, Convert.ToString(row["display_name"])!, Convert.ToString(row["role_key"])!, Convert.ToString(row["account_status"])!);
@@ -389,6 +457,21 @@ public sealed class PalsDataStore
             ("@tutor_status", tutorStatus),
             ("@tutor_joined", tutorJoinedAt));
         await ExecuteTransactionAsync(connection, transaction, """
+            INSERT INTO conversations (conversation_type, created_by_user_id, study_session_id)
+            VALUES ('one_to_one', @creator, @session)
+            """, cancellationToken,
+            ("@creator", requesterUserId), ("@session", sessionId));
+        var conversationId = Convert.ToInt64(await ScalarTransactionAsync(
+            connection, transaction, "SELECT LAST_INSERT_ID()", cancellationToken));
+        await ExecuteTransactionAsync(connection, transaction, """
+            INSERT INTO conversation_members (conversation_id, user_id, joined_at)
+            SELECT @conversation, user_id, COALESCE(joined_at, UTC_TIMESTAMP(3))
+            FROM session_participants
+            WHERE study_session_id = @session
+              AND participation_status IN ('invited', 'accepted')
+            """, cancellationToken,
+            ("@conversation", conversationId), ("@session", sessionId));
+        await ExecuteTransactionAsync(connection, transaction, """
             INSERT INTO session_match_recommendations (study_session_id, match_recommendation_id)
             VALUES (@session, @recommendation)
             """, cancellationToken,
@@ -396,6 +479,426 @@ public sealed class PalsDataStore
 
         await transaction.CommitAsync(cancellationToken);
         return sessionId;
+    }
+
+    public async Task<IReadOnlyList<ChatConversation>> ListChatConversationsAsync(
+        long userId,
+        CancellationToken cancellationToken)
+    {
+        var rows = await QueryAsync("""
+            SELECT c.id, s.name AS subject, ss.session_status, ss.scheduled_start_utc,
+                   MAX(CASE WHEN peer_member.user_id <> @user THEN peer_user.display_name END) AS peer_name,
+                   MAX(CASE WHEN peer_member.user_id <> @user THEN peer.participant_role END) AS peer_role,
+                   latest.id AS last_message_id, latest.message_body AS last_message,
+                   latest.sent_at AS last_message_sent_at
+            FROM conversations c
+            JOIN study_sessions ss ON ss.id = c.study_session_id
+            JOIN subjects s ON s.id = ss.subject_id
+            JOIN conversation_members mine
+              ON mine.conversation_id = c.id AND mine.user_id = @user AND mine.left_at IS NULL
+            LEFT JOIN conversation_members peer_member
+              ON peer_member.conversation_id = c.id AND peer_member.user_id <> @user AND peer_member.left_at IS NULL
+            LEFT JOIN session_participants peer
+              ON peer.study_session_id = ss.id AND peer.user_id = peer_member.user_id
+            LEFT JOIN users peer_user ON peer_user.id = peer_member.user_id
+            LEFT JOIN messages latest
+              ON latest.id = (
+                  SELECT m.id
+                  FROM messages m
+                  WHERE m.conversation_id = c.id AND m.moderation_status = 'visible'
+                  ORDER BY m.id DESC
+                  LIMIT 1
+              )
+            WHERE c.archived_at IS NULL
+            GROUP BY c.id, s.name, ss.session_status, ss.scheduled_start_utc,
+                     ss.created_at, latest.id, latest.message_body, latest.sent_at
+            ORDER BY COALESCE(latest.sent_at, ss.created_at) DESC, c.id DESC
+            """, cancellationToken, ("@user", userId));
+
+        return rows.Select(row => new ChatConversation(
+            Convert.ToInt64(row["id"], System.Globalization.CultureInfo.InvariantCulture),
+            Convert.ToString(row["subject"]) ?? "",
+            Convert.ToString(row["session_status"]) ?? "",
+            UtcDateTime(row["scheduled_start_utc"]),
+            row["peer_name"] is null ? null : Convert.ToString(row["peer_name"]),
+            row["peer_role"] is null ? null : Convert.ToString(row["peer_role"]),
+            row["last_message_id"] is null ? null : Convert.ToInt64(row["last_message_id"], System.Globalization.CultureInfo.InvariantCulture),
+            row["last_message"] is null ? null : Convert.ToString(row["last_message"]),
+            row["last_message_sent_at"] is null ? null : UtcDateTime(row["last_message_sent_at"])))
+            .ToArray();
+    }
+
+    public async Task<bool> CanAccessChatConversationAsync(
+        long conversationId,
+        long userId,
+        CancellationToken cancellationToken)
+    {
+        var count = await ScalarAsync("""
+            SELECT COUNT(*)
+            FROM conversations c
+            JOIN conversation_members cm
+              ON cm.conversation_id = c.id AND cm.user_id = @user AND cm.left_at IS NULL
+            WHERE c.id = @conversation AND c.archived_at IS NULL
+            """, cancellationToken, ("@conversation", conversationId), ("@user", userId));
+        return Convert.ToInt32(count, System.Globalization.CultureInfo.InvariantCulture) > 0;
+    }
+
+    public async Task<IReadOnlyList<ChatMessage>> ListChatMessagesAsync(
+        long conversationId,
+        long viewerUserId,
+        long? beforeMessageId,
+        int limit,
+        CancellationToken cancellationToken)
+    {
+        var rows = await QueryAsync("""
+            SELECT m.id, m.client_message_id, m.conversation_id, m.sender_user_id,
+                   u.display_name AS sender_name,
+                   COALESCE((SELECT r.role_key FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                             WHERE ur.user_id = u.id ORDER BY FIELD(r.role_key, 'admin', 'developer', 'tutor', 'tutee', 'student') LIMIT 1), 'student')
+                   AS sender_role,
+                   m.message_body, m.sent_at
+            FROM messages m
+            JOIN users u ON u.id = m.sender_user_id
+            WHERE m.conversation_id = @conversation
+              AND m.moderation_status = 'visible'
+              AND (@before IS NULL OR m.id < @before)
+            ORDER BY m.id DESC
+            LIMIT @limit
+            """, cancellationToken,
+            ("@conversation", conversationId), ("@before", beforeMessageId), ("@limit", limit));
+        var messages = rows.Select(ToChatMessage).Reverse().ToArray();
+        if (messages.Length == 0) return messages;
+
+        var parameters = messages.Select((message, index) =>
+                (Name: $"@message_{index}", Value: (object?)message.Id))
+            .Append(("@current_user", (object?)viewerUserId))
+            .ToArray();
+        var placeholders = string.Join(", ", messages.Select((_, index) => $"@message_{index}"));
+        var reactionRows = await QueryAsync($"""
+            SELECT message_id, reaction, COUNT(*) AS reaction_count,
+                   MAX(CASE WHEN user_id = @current_user THEN 1 ELSE 0 END) AS reacted_by_me
+            FROM chat_message_reactions
+            WHERE message_id IN ({placeholders})
+            GROUP BY message_id, reaction
+            """, cancellationToken, parameters);
+        var reactionsByMessage = reactionRows
+            .GroupBy(row => Convert.ToInt64(row["message_id"], System.Globalization.CultureInfo.InvariantCulture))
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<ChatMessageReaction>)group.Select(row => new ChatMessageReaction(
+                    Convert.ToString(row["reaction"]) ?? "",
+                    Convert.ToInt32(row["reaction_count"], System.Globalization.CultureInfo.InvariantCulture),
+                    Convert.ToInt32(row["reacted_by_me"], System.Globalization.CultureInfo.InvariantCulture) != 0))
+                    .ToArray());
+        return messages.Select(message => message with
+        {
+            Reactions = reactionsByMessage.GetValueOrDefault(message.Id, []),
+        }).ToArray();
+    }
+
+    public async Task<bool> ToggleChatMessageReactionAsync(
+        long messageId,
+        long userId,
+        string reaction,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = new MySqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        var messageRows = await QueryTransactionAsync(connection, transaction, """
+            SELECT m.id
+            FROM messages m
+            JOIN conversations c ON c.id = m.conversation_id AND c.archived_at IS NULL
+            JOIN conversation_members cm
+              ON cm.conversation_id = c.id AND cm.user_id = @user AND cm.left_at IS NULL
+            WHERE m.id = @message AND m.moderation_status = 'visible'
+            FOR UPDATE
+            """, cancellationToken, ("@message", messageId), ("@user", userId));
+        if (messageRows.Count == 0)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return false;
+        }
+
+        var existingRows = await QueryTransactionAsync(connection, transaction, """
+            SELECT reaction FROM chat_message_reactions
+            WHERE message_id = @message AND user_id = @user
+            FOR UPDATE
+            """, cancellationToken, ("@message", messageId), ("@user", userId));
+        if (existingRows.Count > 0
+            && string.Equals(Convert.ToString(existingRows[0]["reaction"]), reaction, StringComparison.Ordinal))
+        {
+            await ExecuteTransactionAsync(connection, transaction, """
+                DELETE FROM chat_message_reactions WHERE message_id = @message AND user_id = @user
+                """, cancellationToken, ("@message", messageId), ("@user", userId));
+        }
+        else if (existingRows.Count > 0)
+        {
+            await ExecuteTransactionAsync(connection, transaction, """
+                UPDATE chat_message_reactions SET reaction = @reaction, created_at = UTC_TIMESTAMP(3)
+                WHERE message_id = @message AND user_id = @user
+                """, cancellationToken,
+                ("@reaction", reaction), ("@message", messageId), ("@user", userId));
+        }
+        else
+        {
+            await ExecuteTransactionAsync(connection, transaction, """
+                INSERT INTO chat_message_reactions (message_id, user_id, reaction)
+                VALUES (@message, @user, @reaction)
+                """, cancellationToken,
+                ("@message", messageId), ("@user", userId), ("@reaction", reaction));
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return true;
+    }
+
+    public Task<int> RecordChatModerationViolationAsync(
+        long userId,
+        long conversationId,
+        string triggerCode,
+        CancellationToken cancellationToken) =>
+        ExecuteAsync("""
+            INSERT INTO chat_moderation_violations
+                (user_id, conversation_id, peer_user_id, trigger_code, created_at)
+            SELECT @user, c.id, peer.user_id, @trigger, UTC_TIMESTAMP(3)
+            FROM conversations c
+            JOIN conversation_members mine
+              ON mine.conversation_id = c.id AND mine.user_id = @user AND mine.left_at IS NULL
+            JOIN conversation_members peer
+              ON peer.conversation_id = c.id AND peer.user_id <> @user AND peer.left_at IS NULL
+            WHERE c.id = @conversation AND c.archived_at IS NULL
+            """, cancellationToken,
+            ("@user", userId), ("@conversation", conversationId), ("@trigger", triggerCode));
+
+    public Task<int> RecordChatApiCallAsync(
+        long? accountUserId,
+        long? conversationId,
+        string method,
+        string route,
+        int responseStatus,
+        bool rateLimited,
+        int durationMs,
+        CancellationToken cancellationToken) =>
+        ExecuteAsync("""
+            INSERT INTO chat_api_call_logs
+                (account_user_id, conversation_id, http_method, route, response_status,
+                 rate_limited, duration_ms, created_at)
+            VALUES (@user, @conversation, @method, @route, @status, @limited, @duration, UTC_TIMESTAMP(3))
+            """, cancellationToken,
+            ("@user", accountUserId),
+            ("@conversation", conversationId),
+            ("@method", method),
+            ("@route", route.Length > 160 ? route[..160] : route),
+            ("@status", Math.Clamp(responseStatus, 100, 599)),
+            ("@limited", rateLimited),
+            ("@duration", Math.Max(durationMs, 0)));
+
+    public Task<List<Dictionary<string, object?>>> ListChatMessageLogsAsync(CancellationToken cancellationToken) =>
+        QueryAsync($"""
+            SELECT m.id AS message_id, m.conversation_id, m.sender_user_id,
+                   u.display_name AS sender_name,
+                   COALESCE((SELECT r.role_key FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                             WHERE ur.user_id = u.id ORDER BY FIELD(r.role_key, 'admin', 'developer', 'tutor', 'tutee', 'student') LIMIT 1), 'student')
+                   AS sender_role,
+                   m.moderation_status, m.sent_at
+            FROM messages m
+            JOIN users u ON u.id = m.sender_user_id
+            WHERE m.sent_at >= UTC_TIMESTAMP(3) - INTERVAL {ChatAuditRetentionDays} DAY
+            ORDER BY m.id DESC
+            LIMIT 1000
+            """, cancellationToken);
+
+    public Task<List<Dictionary<string, object?>>> ListChatApiCallLogsAsync(CancellationToken cancellationToken) =>
+        QueryAsync($"""
+            SELECT log.id, log.account_user_id, u.display_name AS account_name,
+                   log.conversation_id, log.http_method, log.route, log.response_status,
+                   log.rate_limited, log.duration_ms, log.created_at
+            FROM chat_api_call_logs log
+            LEFT JOIN users u ON u.id = log.account_user_id
+            WHERE log.created_at >= UTC_TIMESTAMP(3) - INTERVAL {ChatAuditRetentionDays} DAY
+            ORDER BY log.id DESC
+            LIMIT 500
+            """, cancellationToken);
+
+    public Task<List<Dictionary<string, object?>>> ListChatModerationViolationsAsync(CancellationToken cancellationToken) =>
+        QueryAsync($"""
+            SELECT violation.id, violation.user_id, offender.display_name AS user_name,
+                   COALESCE((SELECT r.role_key FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                             WHERE ur.user_id = offender.id ORDER BY FIELD(r.role_key, 'admin', 'developer', 'tutor', 'tutee', 'student') LIMIT 1), 'student')
+                   AS user_role,
+                   violation.conversation_id, violation.peer_user_id,
+                   peer.display_name AS peer_name, violation.trigger_code, violation.created_at
+            FROM chat_moderation_violations violation
+            JOIN users offender ON offender.id = violation.user_id
+            JOIN users peer ON peer.id = violation.peer_user_id
+            WHERE violation.created_at >= UTC_TIMESTAMP(3) - INTERVAL {ChatAuditRetentionDays} DAY
+            ORDER BY violation.id DESC
+            LIMIT 500
+            """, cancellationToken);
+
+    public Task<List<Dictionary<string, object?>>> ListLearningRequestsForDeveloperAsync(CancellationToken cancellationToken) =>
+        QueryAsync("""
+            SELECT lr.id, lr.tutee_user_id AS requester_user_id,
+                   u.display_name AS requester_name, u.email AS requester_email,
+                   lr.subject_id, s.name AS subject, lr.topic_id, lr.current_proficiency,
+                   lr.requested_help, lr.preferred_format, lr.request_status,
+                   lr.created_at, lr.updated_at
+            FROM learning_requests lr
+            JOIN users u ON u.id = lr.tutee_user_id
+            JOIN subjects s ON s.id = lr.subject_id
+            ORDER BY lr.created_at DESC, lr.id DESC
+            LIMIT 500
+            """, cancellationToken);
+
+    public Task<List<Dictionary<string, object?>>> ListSystemAnnouncementsAsync(
+        string? recipientRole,
+        bool includeArchived,
+        CancellationToken cancellationToken) =>
+        QueryAsync("""
+            SELECT announcement.id, announcement.author_user_id,
+                   author.display_name AS author_name, announcement.title,
+                   announcement.message_body, announcement.audience_role,
+                   announcement.status, announcement.published_at, announcement.updated_at
+            FROM system_announcements announcement
+            JOIN users author ON author.id = announcement.author_user_id
+            WHERE (@include_archived = TRUE OR announcement.status = 'published')
+              AND (@recipient_role IS NULL
+                   OR announcement.audience_role = 'all_learners'
+                   OR announcement.audience_role = @recipient_role)
+            ORDER BY announcement.published_at DESC, announcement.id DESC
+            LIMIT 200
+            """, cancellationToken,
+            ("@recipient_role", recipientRole),
+            ("@include_archived", includeArchived));
+
+    public async Task<long> CreateSystemAnnouncementAsync(
+        long authorUserId,
+        string title,
+        string message,
+        string audienceRole,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = new MySqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO system_announcements (author_user_id, title, message_body, audience_role)
+            VALUES (@author, @title, @message, @audience);
+            SELECT LAST_INSERT_ID();
+            """;
+        command.CommandTimeout = 10;
+        command.Parameters.AddWithValue("@author", authorUserId);
+        command.Parameters.AddWithValue("@title", title);
+        command.Parameters.AddWithValue("@message", message);
+        command.Parameters.AddWithValue("@audience", audienceRole);
+        return Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    public async Task<int> PruneChatAuditDataAsync(CancellationToken cancellationToken)
+    {
+        await using var connection = new MySqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var callCount = await ExecuteTransactionAsync(connection, transaction, $"""
+            DELETE FROM chat_api_call_logs
+            WHERE created_at < UTC_TIMESTAMP(3) - INTERVAL {ChatAuditRetentionDays} DAY
+            """, cancellationToken);
+        var violationCount = await ExecuteTransactionAsync(connection, transaction, $"""
+            DELETE FROM chat_moderation_violations
+            WHERE created_at < UTC_TIMESTAMP(3) - INTERVAL {ChatAuditRetentionDays} DAY
+            """, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return callCount + violationCount;
+    }
+
+    public async Task<ChatMessageWriteResult> SaveChatMessageAsync(
+        long conversationId,
+        long senderUserId,
+        Guid clientMessageId,
+        string message,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = new MySqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        var accessRows = await QueryTransactionAsync(connection, transaction, """
+            SELECT ss.session_status
+            FROM conversations c
+            JOIN study_sessions ss ON ss.id = c.study_session_id
+            JOIN conversation_members cm
+              ON cm.conversation_id = c.id AND cm.user_id = @user AND cm.left_at IS NULL
+            WHERE c.id = @conversation AND c.archived_at IS NULL
+            FOR UPDATE
+            """, cancellationToken, ("@conversation", conversationId), ("@user", senderUserId));
+        if (accessRows.Count == 0)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return new(ChatMessageWriteStatus.ConversationNotFound, null);
+        }
+
+        var sessionStatus = Convert.ToString(accessRows[0]["session_status"]) ?? "";
+        if (sessionStatus is "cancelled" or "no_show")
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return new(ChatMessageWriteStatus.ConversationClosed, null);
+        }
+
+        var existingRows = await QueryTransactionAsync(connection, transaction, """
+            SELECT m.id, m.client_message_id, m.conversation_id, m.sender_user_id,
+                   u.display_name AS sender_name,
+                   COALESCE((SELECT r.role_key FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                             WHERE ur.user_id = u.id ORDER BY FIELD(r.role_key, 'admin', 'developer', 'tutor', 'tutee', 'student') LIMIT 1), 'student')
+                   AS sender_role,
+                   m.message_body, m.sent_at
+            FROM messages m
+            JOIN users u ON u.id = m.sender_user_id
+            WHERE m.conversation_id = @conversation
+              AND m.sender_user_id = @user
+              AND m.client_message_id = @client_id
+            LIMIT 1
+            """, cancellationToken,
+            ("@conversation", conversationId),
+            ("@user", senderUserId),
+            ("@client_id", clientMessageId.ToString("D")));
+        if (existingRows.Count > 0)
+        {
+            var existing = ToChatMessage(existingRows[0]);
+            await transaction.CommitAsync(cancellationToken);
+            return string.Equals(existing.Message, message, StringComparison.Ordinal)
+                ? new(ChatMessageWriteStatus.Duplicate, existing)
+                : new(ChatMessageWriteStatus.ClientMessageIdConflict, null);
+        }
+
+        var sentAt = DateTime.UtcNow;
+        await ExecuteTransactionAsync(connection, transaction, """
+            INSERT INTO messages
+                (conversation_id, sender_user_id, client_message_id, message_body, moderation_status, sent_at)
+            VALUES (@conversation, @user, @client_id, @message, 'visible', @sent_at)
+            """, cancellationToken,
+            ("@conversation", conversationId),
+            ("@user", senderUserId),
+            ("@client_id", clientMessageId.ToString("D")),
+            ("@message", message),
+            ("@sent_at", sentAt));
+        var messageId = Convert.ToInt64(await ScalarTransactionAsync(
+            connection, transaction, "SELECT LAST_INSERT_ID()", cancellationToken));
+        var savedRows = await QueryTransactionAsync(connection, transaction, """
+            SELECT m.id, m.client_message_id, m.conversation_id, m.sender_user_id,
+                   u.display_name AS sender_name,
+                   COALESCE((SELECT r.role_key FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                             WHERE ur.user_id = u.id ORDER BY FIELD(r.role_key, 'admin', 'developer', 'tutor', 'tutee', 'student') LIMIT 1), 'student')
+                   AS sender_role,
+                   m.message_body, m.sent_at
+            FROM messages m
+            JOIN users u ON u.id = m.sender_user_id
+            WHERE m.id = @id
+            LIMIT 1
+            """, cancellationToken, ("@id", messageId));
+        await transaction.CommitAsync(cancellationToken);
+        return new(ChatMessageWriteStatus.Created, ToChatMessage(savedRows[0]));
     }
 
     public async Task<SessionStatusUpdateResult> UpdateConnectionSessionAsync(
@@ -750,6 +1253,7 @@ public sealed class PalsDataStore
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = sql;
+        command.CommandTimeout = 10;
         foreach (var parameter in parameters) command.Parameters.AddWithValue(parameter.Name, parameter.Value ?? DBNull.Value);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var rows = new List<Dictionary<string, object?>>();
@@ -762,6 +1266,342 @@ public sealed class PalsDataStore
         return rows;
     }
 
+    public async Task<DatabaseOverview> GetDatabaseOverviewAsync(CancellationToken cancellationToken)
+    {
+        await using var connection = new MySqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+
+        await using var detailsCommand = connection.CreateCommand();
+        detailsCommand.CommandText = """
+            SELECT VERSION(),
+                   (SELECT COUNT(*) FROM information_schema.TABLES
+                    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE')
+            """;
+        detailsCommand.CommandTimeout = 10;
+        string serverVersion;
+        long tableCount;
+        await using (var detailsReader = await detailsCommand.ExecuteReaderAsync(cancellationToken))
+        {
+            if (!await detailsReader.ReadAsync(cancellationToken))
+                throw new InvalidOperationException("The database did not return its overview.");
+            serverVersion = Convert.ToString(detailsReader.GetValue(0), System.Globalization.CultureInfo.InvariantCulture) ?? "Unknown";
+            tableCount = Convert.ToInt64(detailsReader.GetValue(1), System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        await using var tablesCommand = connection.CreateCommand();
+        tablesCommand.CommandText = """
+            SELECT TABLE_NAME, TABLE_ROWS
+            FROM information_schema.TABLES
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE'
+            ORDER BY TABLE_NAME
+            LIMIT 500
+            """;
+        tablesCommand.CommandTimeout = 10;
+        var tableMetadata = new List<(string Name, long? EstimatedRows)>();
+        await using (var tablesReader = await tablesCommand.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await tablesReader.ReadAsync(cancellationToken))
+            {
+                var name = tablesReader.GetString(0);
+                if (IsRestrictedDatabaseTable(name)) continue;
+                long? estimatedRows = tablesReader.IsDBNull(1)
+                    ? null
+                    : Convert.ToInt64(tablesReader.GetValue(1), System.Globalization.CultureInfo.InvariantCulture);
+                tableMetadata.Add((name, estimatedRows));
+            }
+        }
+
+        tableMetadata = tableMetadata.Take(100).ToList();
+        var columnsByTable = await ReadDatabaseColumnsAsync(connection, cancellationToken);
+        var activityColumns = tableMetadata
+            .Select(table => (table.Name, Column: SelectActivityColumn(columnsByTable.GetValueOrDefault(table.Name))))
+            .Where(item => item.Column is not null)
+            .ToArray();
+        var activityByTable = await ReadDatabaseActivityAsync(connection, activityColumns, cancellationToken);
+        var tables = tableMetadata.Select(table =>
+        {
+            var activityColumn = activityColumns.FirstOrDefault(item =>
+                item.Name.Equals(table.Name, StringComparison.OrdinalIgnoreCase)).Column;
+            return new DatabaseTableOverview(
+                table.Name,
+                table.EstimatedRows,
+                activityColumn,
+                activityColumn is null ? null : activityByTable.GetValueOrDefault(table.Name));
+        }).ToArray();
+
+        return new DatabaseOverview(serverVersion, tableCount, tables);
+    }
+
+    public async Task<DatabaseTablePage?> GetDatabaseTablePageAsync(string tableName, int page, CancellationToken cancellationToken)
+    {
+        if (page is < 1 or > DatabaseMaximumPage
+            || string.IsNullOrWhiteSpace(tableName)
+            || tableName.Length > 64
+            || IsRestrictedDatabaseTable(tableName))
+            return null;
+
+        await using var connection = new MySqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        var columnsByTable = await ReadDatabaseColumnsAsync(connection, cancellationToken, tableName);
+        if (!columnsByTable.TryGetValue(tableName, out var metadata)) return null;
+        var canonicalTableName = columnsByTable.Keys.First(name =>
+            name.Equals(tableName, StringComparison.OrdinalIgnoreCase));
+
+        var columns = metadata.Where(IsBrowsableColumn).ToArray();
+        if (columns.Length == 0) return null;
+        var activityColumn = SelectActivityColumn(metadata);
+        var quotedTable = QuoteDatabaseIdentifier(canonicalTableName);
+
+        await using var countCommand = connection.CreateCommand();
+        countCommand.CommandText = $"SELECT COUNT(*) FROM {quotedTable}";
+        countCommand.CommandTimeout = 10;
+        var totalRows = Convert.ToInt64(await countCommand.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture);
+
+        var primaryKeyColumns = metadata
+            .Where(column => column.ColumnKey.Equals("PRI", StringComparison.OrdinalIgnoreCase))
+            .Select(column => QuoteDatabaseIdentifier(column.Name))
+            .ToArray();
+        if (primaryKeyColumns.Length == 0)
+            primaryKeyColumns = [QuoteDatabaseIdentifier(columns[0].Name)];
+
+        var projections = columns.Select(column =>
+        {
+            var identifier = QuoteDatabaseIdentifier(column.Name);
+            return IsTextDatabaseType(column.DataType)
+                ? $"LEFT({identifier}, {DatabaseMaximumCellLength + 1}) AS {identifier}"
+                : identifier;
+        });
+        var offset = checked((page - 1) * DatabaseTablePageSize);
+        await using var rowsCommand = connection.CreateCommand();
+        rowsCommand.CommandText = $"""
+            SELECT {string.Join(", ", projections)}
+            FROM {quotedTable}
+            ORDER BY {string.Join(", ", primaryKeyColumns)}
+            LIMIT @limit OFFSET @offset
+            """;
+        rowsCommand.CommandTimeout = 10;
+        rowsCommand.Parameters.AddWithValue("@limit", DatabaseTablePageSize);
+        rowsCommand.Parameters.AddWithValue("@offset", offset);
+
+        var rows = new List<Dictionary<string, object?>>();
+        await using (var reader = await rowsCommand.ExecuteReaderAsync(cancellationToken))
+        {
+            while (await reader.ReadAsync(cancellationToken))
+            {
+                var row = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+                for (var index = 0; index < reader.FieldCount; index++)
+                {
+                    var value = reader.IsDBNull(index) ? null : reader.GetValue(index);
+                    if (value is string text && text.Length > DatabaseMaximumCellLength)
+                        value = string.Concat(text.AsSpan(0, DatabaseMaximumCellLength), "…");
+                    row[reader.GetName(index)] = value;
+                }
+                rows.Add(row);
+            }
+        }
+
+        return new DatabaseTablePage(
+            canonicalTableName,
+            totalRows,
+            page,
+            DatabaseTablePageSize,
+            activityColumn,
+            columns.Select(column => new DatabaseTableColumn(
+                column.Name,
+                column.DataType,
+                column.IsNullable)).ToArray(),
+            rows);
+    }
+
+    public Task<List<Dictionary<string, object?>>> ListResourcesForDeveloperAsync(CancellationToken cancellationToken) =>
+        QueryAsync("""
+            SELECT r.id, r.owner_user_id, r.title, r.description, r.resource_type, r.resource_url,
+                   r.visibility, r.status, r.moderation_status, r.original_file_name,
+                   r.content_type, r.file_size_bytes, r.file_storage_key IS NOT NULL AS downloadable,
+                   r.created_at, r.updated_at,
+                   COALESCE(NULLIF(u.display_name, ''), 'PALs member') AS owner_name
+            FROM resources r
+            INNER JOIN users u ON u.id = r.owner_user_id
+            ORDER BY r.created_at DESC, r.id DESC
+            LIMIT 100
+            """, cancellationToken);
+
+    private static async Task<Dictionary<string, List<DatabaseColumnMetadata>>> ReadDatabaseColumnsAsync(
+        MySqlConnection connection,
+        CancellationToken cancellationToken,
+        string? onlyTable = null)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT c.TABLE_NAME, c.COLUMN_NAME, c.DATA_TYPE, c.COLUMN_KEY, c.IS_NULLABLE,
+                   EXISTS (
+                       SELECT 1
+                       FROM information_schema.STATISTICS s
+                       WHERE s.TABLE_SCHEMA = c.TABLE_SCHEMA
+                         AND s.TABLE_NAME = c.TABLE_NAME
+                         AND s.COLUMN_NAME = c.COLUMN_NAME
+                         AND s.SEQ_IN_INDEX = 1
+                   ) AS IS_LEADING_INDEXED
+            FROM information_schema.COLUMNS c
+            WHERE c.TABLE_SCHEMA = DATABASE()
+            ORDER BY c.TABLE_NAME, c.ORDINAL_POSITION
+            """;
+        if (onlyTable is not null)
+        {
+            command.CommandText = """
+                SELECT c.TABLE_NAME, c.COLUMN_NAME, c.DATA_TYPE, c.COLUMN_KEY, c.IS_NULLABLE,
+                       EXISTS (
+                           SELECT 1
+                           FROM information_schema.STATISTICS s
+                           WHERE s.TABLE_SCHEMA = c.TABLE_SCHEMA
+                             AND s.TABLE_NAME = c.TABLE_NAME
+                             AND s.COLUMN_NAME = c.COLUMN_NAME
+                             AND s.SEQ_IN_INDEX = 1
+                       ) AS IS_LEADING_INDEXED
+                FROM information_schema.COLUMNS c
+                WHERE c.TABLE_SCHEMA = DATABASE() AND c.TABLE_NAME = @table
+                ORDER BY c.ORDINAL_POSITION
+                """;
+            command.Parameters.AddWithValue("@table", onlyTable);
+        }
+        command.CommandTimeout = 10;
+
+        var result = new Dictionary<string, List<DatabaseColumnMetadata>>(StringComparer.OrdinalIgnoreCase);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            var tableName = reader.GetString(0);
+            if (!result.TryGetValue(tableName, out var columns))
+            {
+                columns = [];
+                result.Add(tableName, columns);
+            }
+            columns.Add(new DatabaseColumnMetadata(
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.GetString(3),
+                reader.GetString(4).Equals("YES", StringComparison.OrdinalIgnoreCase),
+                Convert.ToBoolean(reader.GetValue(5), System.Globalization.CultureInfo.InvariantCulture)));
+        }
+        return result;
+    }
+
+    private static string? SelectActivityColumn(IReadOnlyList<DatabaseColumnMetadata>? columns)
+    {
+        if (columns is null) return null;
+        foreach (var preferredName in ActivityColumnPriority)
+        {
+            var column = columns.FirstOrDefault(item =>
+                item.Name.Equals(preferredName, StringComparison.OrdinalIgnoreCase)
+                && item.IsLeadingIndexed
+                && IsDateDatabaseType(item.DataType));
+            if (column is not null) return column.Name;
+        }
+        return null;
+    }
+
+    private static async Task<Dictionary<string, IReadOnlyList<long>>> ReadDatabaseActivityAsync(
+        MySqlConnection connection,
+        IReadOnlyList<(string Name, string? Column)> activityColumns,
+        CancellationToken cancellationToken)
+    {
+        var startDate = DateTime.UtcNow.Date.AddDays(-(DatabaseActivityWindowDays - 1));
+        var endDate = DateTime.UtcNow.Date.AddDays(1);
+        var activity = activityColumns.ToDictionary(
+            item => item.Name,
+            _ => (IReadOnlyList<long>)new long[DatabaseActivityWindowDays],
+            StringComparer.OrdinalIgnoreCase);
+        if (activityColumns.Count == 0) return activity;
+
+        var queryParts = new List<string>(activityColumns.Count);
+        await using var command = connection.CreateCommand();
+        for (var index = 0; index < activityColumns.Count; index++)
+        {
+            var item = activityColumns[index];
+            var tableIdentifier = QuoteDatabaseIdentifier(item.Name);
+            var columnIdentifier = QuoteDatabaseIdentifier(item.Column!);
+            queryParts.Add($"""
+                SELECT @table_{index} AS table_name, DATE({columnIdentifier}) AS activity_date, COUNT(*) AS activity_count
+                FROM {tableIdentifier}
+                WHERE {columnIdentifier} >= @activity_start AND {columnIdentifier} < @activity_end
+                GROUP BY DATE({columnIdentifier})
+                """);
+            command.Parameters.AddWithValue($"@table_{index}", item.Name);
+        }
+        command.CommandText = string.Join(" UNION ALL ", queryParts);
+        command.CommandTimeout = 10;
+        command.Parameters.AddWithValue("@activity_start", startDate);
+        command.Parameters.AddWithValue("@activity_end", endDate);
+
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            var tableName = reader.GetString(0);
+            var activityDate = Convert.ToDateTime(reader.GetValue(1), System.Globalization.CultureInfo.InvariantCulture).Date;
+            var index = (activityDate - startDate).Days;
+            if (index is < 0 or >= DatabaseActivityWindowDays
+                || !activity.TryGetValue(tableName, out var counts))
+                continue;
+            var mutableCounts = (long[])counts;
+            mutableCounts[index] = Convert.ToInt64(reader.GetValue(2), System.Globalization.CultureInfo.InvariantCulture);
+        }
+        return activity;
+    }
+
+    private static bool IsRestrictedDatabaseTable(string name) =>
+        RestrictedDatabaseTables.Contains(name)
+        || name.StartsWith("identity_", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("credential", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("password", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("secret", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("token", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("verification", StringComparison.OrdinalIgnoreCase)
+        || name.StartsWith("auth_", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("mfa", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsBrowsableColumn(DatabaseColumnMetadata column)
+    {
+        var name = column.Name;
+        return !name.Contains("password", StringComparison.OrdinalIgnoreCase)
+            && !name.Contains("hash", StringComparison.OrdinalIgnoreCase)
+            && !name.Contains("secret", StringComparison.OrdinalIgnoreCase)
+            && !name.Contains("token", StringComparison.OrdinalIgnoreCase)
+            && !name.Contains("credential", StringComparison.OrdinalIgnoreCase)
+            && !name.Contains("authenticator", StringComparison.OrdinalIgnoreCase)
+            && !name.Contains("session_key", StringComparison.OrdinalIgnoreCase)
+            && !name.Contains("session_data", StringComparison.OrdinalIgnoreCase)
+            && !name.Contains("participant_key", StringComparison.OrdinalIgnoreCase)
+            && !name.Contains("recovery_code", StringComparison.OrdinalIgnoreCase)
+            && !IsRestrictedDatabaseType(column.DataType);
+    }
+
+    private static bool IsRestrictedDatabaseType(string dataType) =>
+        dataType.Equals("json", StringComparison.OrdinalIgnoreCase)
+        || dataType.Equals("geometry", StringComparison.OrdinalIgnoreCase)
+        || dataType.Equals("binary", StringComparison.OrdinalIgnoreCase)
+        || dataType.Equals("varbinary", StringComparison.OrdinalIgnoreCase)
+        || dataType.EndsWith("blob", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsTextDatabaseType(string dataType) =>
+        dataType.Equals("char", StringComparison.OrdinalIgnoreCase)
+        || dataType.Equals("varchar", StringComparison.OrdinalIgnoreCase)
+        || dataType.EndsWith("text", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsDateDatabaseType(string dataType) =>
+        dataType.Equals("date", StringComparison.OrdinalIgnoreCase)
+        || dataType.Equals("datetime", StringComparison.OrdinalIgnoreCase)
+        || dataType.Equals("timestamp", StringComparison.OrdinalIgnoreCase);
+
+    private static string QuoteDatabaseIdentifier(string identifier) =>
+        $"`{identifier.Replace("`", "``", StringComparison.Ordinal)}`";
+
+    private sealed record DatabaseColumnMetadata(
+        string Name,
+        string DataType,
+        string ColumnKey,
+        bool IsNullable,
+        bool IsLeadingIndexed);
+
     public async Task<int> ExecuteAsync(string sql, CancellationToken cancellationToken, params (string Name, object? Value)[] parameters)
     {
         await using var connection = new MySqlConnection(connectionString);
@@ -770,6 +1610,47 @@ public sealed class PalsDataStore
         command.CommandText = sql;
         foreach (var parameter in parameters) command.Parameters.AddWithValue(parameter.Name, parameter.Value ?? DBNull.Value);
         return await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private static ChatMessage ToChatMessage(Dictionary<string, object?> row) =>
+        new(
+            Convert.ToInt64(row["id"], System.Globalization.CultureInfo.InvariantCulture),
+            row["client_message_id"] is null ? null : Convert.ToString(row["client_message_id"]),
+            Convert.ToInt64(row["conversation_id"], System.Globalization.CultureInfo.InvariantCulture),
+            Convert.ToInt64(row["sender_user_id"], System.Globalization.CultureInfo.InvariantCulture),
+            Convert.ToString(row["sender_name"]) ?? "",
+            Convert.ToString(row["message_body"]) ?? "",
+            UtcDateTime(row["sent_at"]))
+        {
+            SenderRole = Convert.ToString(row.GetValueOrDefault("sender_role")) ?? "student",
+        };
+
+    private static DateTime UtcDateTime(object? value) =>
+        DateTime.SpecifyKind(
+            Convert.ToDateTime(value, System.Globalization.CultureInfo.InvariantCulture),
+            DateTimeKind.Utc);
+
+    private static async Task<List<Dictionary<string, object?>>> QueryTransactionAsync(
+        MySqlConnection connection,
+        MySqlTransaction transaction,
+        string sql,
+        CancellationToken cancellationToken,
+        params (string Name, object? Value)[] parameters)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        AddParameters(command, parameters);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        var rows = new List<Dictionary<string, object?>>();
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            var row = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+            for (var index = 0; index < reader.FieldCount; index++)
+                row[reader.GetName(index)] = reader.IsDBNull(index) ? null : reader.GetValue(index);
+            rows.Add(row);
+        }
+        return rows;
     }
 
     public async Task<object?> ScalarAsync(string sql, CancellationToken cancellationToken, params (string Name, object? Value)[] parameters)

@@ -150,6 +150,50 @@ public abstract class WebendController : ControllerBase
     [HttpPatch("sessions/{id:long}")]
     public Task<IActionResult> UpdateSession(long id, [FromBody] object body, CancellationToken cancellationToken) => ProxyForSession(HttpMethod.Patch, $"/internal/v1/sessions/{id}", body, cancellationToken);
 
+    [HttpGet("chat/conversations")]
+    [EnableRateLimiting("chat-read")]
+    public Task<IActionResult> ChatConversations(CancellationToken cancellationToken) =>
+        ProxyForSession(HttpMethod.Get, "/internal/v1/chat/conversations", null, cancellationToken);
+
+    [HttpGet("chat/announcements")]
+    [EnableRateLimiting("chat-read")]
+    public Task<IActionResult> ChatAnnouncements(CancellationToken cancellationToken) =>
+        ProxyForSession(HttpMethod.Get, "/internal/v1/chat/announcements", null, cancellationToken);
+
+    [HttpGet("chat/conversations/{id:long}/messages")]
+    [EnableRateLimiting("chat-read")]
+    public Task<IActionResult> ChatMessages(
+        long id,
+        [FromQuery] long? beforeMessageId,
+        [FromQuery] int limit = 50,
+        CancellationToken cancellationToken = default)
+    {
+        var query = $"?limit={limit}";
+        if (beforeMessageId.HasValue)
+            query += $"&beforeMessageId={beforeMessageId.Value}";
+        return ProxyForSession(
+            HttpMethod.Get,
+            $"/internal/v1/chat/conversations/{id}/messages{query}",
+            null,
+            cancellationToken);
+    }
+
+    [HttpPost("chat/conversations/{id:long}/messages")]
+    [RequestSizeLimit(16_384)]
+    public Task<IActionResult> CreateChatMessage(
+        long id,
+        [FromBody] JsonElement body,
+        CancellationToken cancellationToken) =>
+        ProxyForSession(HttpMethod.Post, $"/internal/v1/chat/conversations/{id}/messages", body, cancellationToken);
+
+    [HttpPost("chat/messages/{messageId:long}/reaction")]
+    [EnableRateLimiting("chat-read")]
+    public Task<IActionResult> ToggleChatMessageReaction(
+        long messageId,
+        [FromBody] JsonElement body,
+        CancellationToken cancellationToken) =>
+        ProxyForSession(HttpMethod.Post, $"/internal/v1/chat/messages/{messageId}/reaction", body, cancellationToken);
+
     [HttpGet("dashboard")]
     public Task<IActionResult> Dashboard(CancellationToken cancellationToken) => ProxyForSession(HttpMethod.Get, "/internal/v1/dashboard", null, cancellationToken);
 
@@ -175,11 +219,66 @@ public abstract class WebendController : ControllerBase
     [HttpPost("resources")]
     public Task<IActionResult> CreateResource([FromBody] object body, CancellationToken cancellationToken) => ProxyForSession(HttpMethod.Post, "/internal/v1/resources", body, cancellationToken);
 
+    [HttpPost("resources/upload")]
+    [RequestSizeLimit(52_500_000)]
+    public async Task<IActionResult> UploadResource(
+        [FromForm] ResourceUploadRequest? request,
+        CancellationToken cancellationToken)
+    {
+        if (!TrySessionKey(out var sessionKey))
+            return Unauthorized(Error("authentication_required", "Sign in before uploading a resource."));
+        if (request?.File is null)
+            return BadRequest(Error("resource_file_required", "Choose a file to upload."));
+
+        var fields = new Dictionary<string, string>
+        {
+            ["Title"] = request.Title ?? "",
+            ["Description"] = request.Description ?? "",
+            ["ResourceType"] = request.ResourceType ?? "auto",
+            ["Visibility"] = request.Visibility ?? "private",
+            ["Status"] = request.Status ?? "active",
+        };
+        var response = await dbserv.SendMultipartAsync(
+            HttpMethod.Post,
+            "/internal/v1/resources/upload",
+            request.File,
+            fields,
+            cancellationToken,
+            sessionKey);
+        return DbservResponse(response);
+    }
+
     [HttpPatch("resources/{id:long}")]
     public Task<IActionResult> UpdateResource(long id, [FromBody] object body, CancellationToken cancellationToken) => ProxyForSession(HttpMethod.Patch, $"/internal/v1/resources/{id}", body, cancellationToken);
 
     [HttpDelete("resources/{id:long}")]
-    public Task<IActionResult> DeleteResource(long id, CancellationToken cancellationToken) => ProxyForSession(HttpMethod.Delete, $"/internal/v1/resources/{id}", null, cancellationToken);
+    public Task<IActionResult> DeleteResource(long id, [FromBody] JsonElement body, CancellationToken cancellationToken) => ProxyForSession(HttpMethod.Delete, $"/internal/v1/resources/{id}", body, cancellationToken);
+
+    [HttpPatch("resources/{id:long}/status")]
+    public Task<IActionResult> UpdateResourceStatus(long id, [FromBody] object body, CancellationToken cancellationToken) =>
+        ProxyForSession(HttpMethod.Patch, $"/internal/v1/resources/{id}/status", body, cancellationToken);
+
+    [HttpGet("resources/{id:long}/file")]
+    public async Task<IActionResult> DownloadResourceFile(long id, CancellationToken cancellationToken)
+    {
+        if (!TrySessionKey(out var sessionKey))
+            return Unauthorized(Error("authentication_required", "Sign in before downloading a resource."));
+        var response = await dbserv.SendFileAsync($"/internal/v1/resources/{id}/file", cancellationToken, sessionKey);
+        if (response.Stream is null)
+            return new ContentResult
+            {
+                StatusCode = (int)response.StatusCode,
+                ContentType = response.ContentType,
+                Content = response.ErrorContent,
+            };
+
+        HttpContext.Response.OnCompleted(() =>
+        {
+            response.Dispose();
+            return Task.CompletedTask;
+        });
+        return File(response.Stream, response.ContentType, response.FileName ?? "resource");
+    }
 
     [HttpPatch("resources/{id:long}/moderation")]
     public Task<IActionResult> ModerateResource(long id, [FromBody] object body, CancellationToken cancellationToken) => ProxyForSession(HttpMethod.Patch, $"/internal/v1/resources/{id}/moderation", body, cancellationToken);
@@ -325,10 +424,17 @@ public abstract class WebendController : ControllerBase
         (int)response.StatusCode == StatusCodes.Status410Gone;
 
     protected static IActionResult DbservResponse(DbservResponse response) => new ContentResult { StatusCode = (int)response.StatusCode, ContentType = response.ContentType, Content = response.Content };
-    private bool TrySessionKey(out string sessionKey) { sessionKey = Request.Cookies[SessionCookie] ?? ""; return sessionKey.Length > 0; }
+    protected bool TrySessionKey(out string sessionKey) { sessionKey = Request.Cookies[SessionCookie] ?? ""; return sessionKey.Length > 0; }
     private static bool IsSchoolEmail(string? email) => email is not null && email.EndsWith(SchoolDomain, StringComparison.OrdinalIgnoreCase) && Regex.IsMatch(email[..^SchoolDomain.Length], @"^[a-z]+\.[0-9]{6,}$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static object Error(string code, string message) => new { error = new { code, message } };
     public sealed record LoginRequest(string? Email, bool TermsAccepted);
     public sealed record StudentPasswordRequest(string? Email, string? Password, bool TermsAccepted = false);
     public sealed record AdminLoginRequest(string? Email, string? Password, string? MfaCode);
+    public sealed record ResourceUploadRequest(
+        IFormFile? File,
+        string? Title,
+        string? Description,
+        string? ResourceType,
+        string? Visibility,
+        string? Status);
 }

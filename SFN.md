@@ -46,8 +46,6 @@ This document records the current matching design and API progress. The matching
 | `GET /api/v1/rec-peer-tutor`              | Implemented compatibility alias                                              |
 | `GET /api/v1/rec-peer-tutee`              | Implemented compatibility alias                                              |
 | `/api/v1/chat`                            | Not implemented; DBSERV exposes only `GET /chat/health` as a liveness route  |
-| Provider start/callback routes            | Not implemented                                                             |
-| Signup route                              | Not implemented                                                             |
 
 Email verification uses the raw HTML template at
 [`server/Identity/email/email.html`](server/Identity/email/email.html), with
@@ -161,3 +159,30 @@ The browser-facing routes are `GET /api/v1/connect/recommendations` and `POST /a
 |Overall|**5.1/10**|
 
 The project remains at prototype/integration stage. Matching, populated-page data, session-request handling, and production deployment are implemented. Database-backed browser end-to-end testing, formal performance/security/privacy reviews, and some administrative and resource-management UI remain outstanding.
+
+
+# 4.9-cs
+
+The changes in 4.9-cs are a lot, with a bunch of issues and UI migration being fixed, so here are what i added/changed in the new version.
+
+**Chat features**
+Although its more if a miscellaneous now, i added a few features such as moderation, activity logging, and API logs. I also added reaction features, insignificant from the main point of the build but i need a leeway from overly thinking of the excessive parts.
+
+A default user will be added to every student, teacher, admin alike chat system named `SYSTEM ANNOUCEMENT` this will contain global wide announcement where Admin and Developer can annouce. 
+
+i am considering adding notification permission on the user side so that they can receive tutor message notification.
+
+**Resource menu**
+I apologize to @Liminal2468 for changing a lil' bit of this section, due to the few UI problems. The added featurees are:
+- Resource add.
+- Resource ownership.
+- Resource identification and such.
+
+I Would also note that the new part is inspired by a certain catalog menu from our schools ELMS platform.
+
+
+As for the checklist here are the parts done (although i use a table seems that @Liminal2468 wants me to use the checklist):
+
+
+
+

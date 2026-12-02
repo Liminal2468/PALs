@@ -36,6 +36,9 @@ take precedence.
 The browser routes are `/`, `/faqs`, `/contactsupport`, and `/pals`.
 `/pals` and `/pals/partial/{name}` require a validated DBSERV session. The
 partial route accepts only the fixed view names defined in `SiteController`.
+The Messages sidebar opens a UI preview; it does not deliver messages to other
+users. Preview text is stored in the current browser tab only. Mentos does not
+currently expose a chat API.
 
 The API route contract remains under `/api/v1`:
 

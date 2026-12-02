@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Amazon.Runtime;
 using Amazon.SimpleEmailV2;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
 using Palsys.Server.Data;
 using Palsys.Server.Identity;
@@ -13,12 +14,17 @@ namespace Palsys.Server.Controllers;
 [Route("internal/v1")]
 public sealed class DataController : ControllerBase
 {
+    private static readonly HashSet<string> AllowedChatReactions =
+        ["👍", "❤️", "😂", "😮", "😢", "🎉"];
+
     private readonly PalsDataStore store;
     private readonly DeveloperIdentityStore identity;
     private readonly PendingLoginStore pendingLogins;
     private readonly TotpConfig totpConfig;
     private readonly VerificationEmailSender verificationEmailSender;
     private readonly MatchingAlgorithmRegistry matchingAlgorithms;
+    private readonly ChatMessageSendQueue chatMessageSendQueue;
+    private readonly ResourceFileStorage resourceFiles;
     private readonly ILogger<DataController> logger;
     private readonly string hostKey;
     private const string TermsVersion = "pals-terms-v1";
@@ -30,6 +36,8 @@ public sealed class DataController : ControllerBase
         TotpConfig totpConfig,
         VerificationEmailSender verificationEmailSender,
         MatchingAlgorithmRegistry matchingAlgorithms,
+        ChatMessageSendQueue chatMessageSendQueue,
+        ResourceFileStorage resourceFiles,
         IConfiguration configuration,
         ILogger<DataController> logger)
     {
@@ -39,6 +47,8 @@ public sealed class DataController : ControllerBase
         this.totpConfig = totpConfig;
         this.verificationEmailSender = verificationEmailSender;
         this.matchingAlgorithms = matchingAlgorithms;
+        this.chatMessageSendQueue = chatMessageSendQueue;
+        this.resourceFiles = resourceFiles;
         this.logger = logger;
         hostKey = configuration["HOST_SHARED_KEY"] ?? "";
     }
@@ -606,6 +616,143 @@ public sealed class DataController : ControllerBase
         return Ok(new { items = rows });
     }
 
+    [HttpGet("chat/conversations")]
+    [EnableRateLimiting("chat-read")]
+    public async Task<IActionResult> ChatConversations(CancellationToken cancellationToken)
+    {
+        var current = await CurrentUser(cancellationToken);
+        if (current.Error is not null) return current.Error;
+        if (!ChatRoleAllowed(current.User!))
+            return Forbidden("Chat is available to student, tutor, and tutee accounts.");
+        return Ok(new { items = await store.ListChatConversationsAsync(current.User!.Id, cancellationToken) });
+    }
+
+    [HttpGet("chat/conversations/{id:long}/messages")]
+    [EnableRateLimiting("chat-read")]
+    public async Task<IActionResult> ChatMessages(
+        long id,
+        [FromQuery] long? beforeMessageId,
+        [FromQuery] int limit = 50,
+        CancellationToken cancellationToken = default)
+    {
+        var current = await CurrentUser(cancellationToken);
+        if (current.Error is not null) return current.Error;
+        if (!ChatRoleAllowed(current.User!))
+            return Forbidden("Chat is available to student, tutor, and tutee accounts.");
+        if (id <= 0 || beforeMessageId is <= 0 || limit is < 1 or > 100)
+            return BadRequest(Error("invalid_message_page", "Use a positive conversation ID, an optional positive message cursor, and a page size from 1 to 100."));
+        if (!await store.CanAccessChatConversationAsync(id, current.User!.Id, cancellationToken))
+            return NotFound(Error("conversation_not_found", "The conversation was not found or is not accessible to this account."));
+
+        return Ok(new
+        {
+            items = await store.ListChatMessagesAsync(id, current.User!.Id, beforeMessageId, limit, cancellationToken),
+        });
+    }
+
+    [HttpGet("chat/announcements")]
+    [EnableRateLimiting("chat-read")]
+    public async Task<IActionResult> ChatAnnouncements(CancellationToken cancellationToken)
+    {
+        var current = await CurrentUser(cancellationToken);
+        if (current.Error is not null) return current.Error;
+        if (!ChatRoleAllowed(current.User!))
+            return Forbidden("Chat is available to student, tutor, and tutee accounts.");
+
+        return Ok(new
+        {
+            items = await store.ListSystemAnnouncementsAsync(
+                current.User!.Role,
+                includeArchived: false,
+                cancellationToken),
+        });
+    }
+
+    [HttpPost("chat/messages/{messageId:long}/reaction")]
+    [EnableRateLimiting("chat-read")]
+    public async Task<IActionResult> ToggleChatMessageReaction(
+        long messageId,
+        [FromBody] ChatReactionRequest? request,
+        CancellationToken cancellationToken)
+    {
+        var current = await CurrentUser(cancellationToken);
+        if (current.Error is not null) return current.Error;
+        if (!ChatRoleAllowed(current.User!))
+            return Forbidden("Chat is available to student, tutor, and tutee accounts.");
+        if (messageId <= 0 || request?.Reaction is null || !AllowedChatReactions.Contains(request.Reaction))
+            return BadRequest(Error("invalid_chat_reaction", "Select one of the available message reactions."));
+
+        var changed = await store.ToggleChatMessageReactionAsync(
+            messageId,
+            current.User!.Id,
+            request.Reaction,
+            cancellationToken);
+        return changed
+            ? Ok(new { status = "updated" })
+            : NotFound(Error("message_not_found", "The message was not found or is not accessible to this account."));
+    }
+
+    [HttpPost("chat/conversations/{id:long}/messages")]
+    [RequestSizeLimit(16_384)]
+    public async Task<IActionResult> CreateChatMessage(
+        long id,
+        [FromBody] ChatMessageRequest request,
+        CancellationToken cancellationToken)
+    {
+        var current = await CurrentUser(cancellationToken);
+        if (current.Error is not null) return current.Error;
+        if (!ChatRoleAllowed(current.User!))
+            return Forbidden("Chat is available to student, tutor, and tutee accounts.");
+        var queued = await chatMessageSendQueue.EnqueueAsync(
+            current.User!.Id,
+            async queuedCancellationToken =>
+            {
+                if (id <= 0)
+                    return BadRequest(Error("invalid_conversation_id", "The conversation ID must be positive."));
+                if (!Guid.TryParseExact(request.ClientMessageId, "D", out var clientMessageId))
+                    return BadRequest(Error("invalid_client_message_id", "Provide a valid client message UUID."));
+                if (!ChatMessageRules.TryNormalize(request.Message, out var message))
+                    return BadRequest(Error("invalid_message", $"Messages must contain 1 to {ChatMessageRules.MaximumLength} characters and cannot contain control characters."));
+                if (ChatMessageRules.ContainsBlockedContent(message))
+                {
+                    await store.RecordChatModerationViolationAsync(
+                        current.User.Id,
+                        id,
+                        "blocked_language",
+                        queuedCancellationToken);
+                    logger.LogInformation(
+                        "Blocked chat message under content rules for user {UserId} in conversation {ConversationId}.",
+                        current.User.Id,
+                        id);
+                    return UnprocessableEntity(Error(
+                        "message_blocked",
+                        "This message contains language that is not allowed. Edit it and try again."));
+                }
+
+                var result = await store.SaveChatMessageAsync(
+                    id, current.User.Id, clientMessageId, message, queuedCancellationToken);
+                return result.Status switch
+                {
+                    ChatMessageWriteStatus.Created => StatusCode(StatusCodes.Status201Created, result.Message),
+                    ChatMessageWriteStatus.Duplicate => Ok(result.Message),
+                    ChatMessageWriteStatus.ClientMessageIdConflict =>
+                        Conflict(Error("client_message_id_conflict", "This client message ID was already used for different content.")),
+                    ChatMessageWriteStatus.ConversationClosed =>
+                        Conflict(Error("conversation_closed", "Messages cannot be sent to a cancelled or no-show session.")),
+                    _ => NotFound(Error("conversation_not_found", "The conversation was not found or is not accessible to this account.")),
+                };
+            },
+            cancellationToken);
+        if (!queued.Accepted)
+        {
+            Response.Headers["Retry-After"] = "1";
+            return StatusCode(StatusCodes.Status429TooManyRequests, Error(
+                "rate_limit_exceeded",
+                "The chat send queue is full. Try again shortly."));
+        }
+        return queued.Result!;
+    }
+
     [HttpPost("sessions")]
     public Task<IActionResult> CreateSession([FromBody] JsonElement body, CancellationToken cancellationToken) =>
         Connect(body, cancellationToken);
@@ -686,7 +833,19 @@ public sealed class DataController : ControllerBase
     {
         var current = await CurrentUser(cancellationToken);
         if (current.Error is not null) return current.Error;
-        return Ok(new { items = await store.QueryAsync("SELECT id, owner_user_id, title, description, resource_type, resource_url, visibility, moderation_status, created_at, updated_at FROM resources WHERE moderation_status = 'visible' OR owner_user_id = @user ORDER BY created_at DESC", cancellationToken, ("@user", current.User!.Id)) });
+        return Ok(new
+        {
+            items = await store.QueryAsync("""
+                SELECT id, owner_user_id, title, description, resource_type, resource_url,
+                       visibility, moderation_status, status, original_file_name, content_type,
+                       file_size_bytes, file_storage_key IS NOT NULL AS downloadable,
+                       created_at, updated_at
+                FROM resources
+                WHERE (moderation_status = 'visible' AND visibility = 'community' AND status = 'active')
+                   OR owner_user_id = @user
+                ORDER BY created_at DESC, id DESC
+                """, cancellationToken, ("@user", current.User!.Id)),
+        });
     }
 
     [HttpPost("resources")]
@@ -695,20 +854,95 @@ public sealed class DataController : ControllerBase
         var current = await CurrentUser(cancellationToken);
         if (current.Error is not null) return current.Error;
         var title = String(body, "title");
-        if (string.IsNullOrWhiteSpace(title)) return BadRequest(Error("title_required", "A resource title is required."));
-        if (title.Length > 180) return BadRequest(Error("title_too_long", "The resource title is too long."));
+        if (!ResourceMetadataRules.IsValidTitle(title))
+            return BadRequest(Error("invalid_resource_title", "Use a resource name up to 180 characters with letters, numbers, spaces, #, dashes, or underscores."));
         var description = String(body, "description");
         if (description?.Length > 4000) return BadRequest(Error("description_too_long", "The resource description is too long."));
         var resourceUrl = String(body, "resourceUrl");
-        if (!string.IsNullOrWhiteSpace(resourceUrl) && (!Uri.TryCreate(resourceUrl, UriKind.Absolute, out var parsedUrl) || parsedUrl.Scheme is not ("https" or "http")))
+        if (!IsSafeResourceUrl(resourceUrl))
             return BadRequest(Error("invalid_resource_url", "The resource URL must be an absolute HTTP or HTTPS URL."));
-        var resourceType = String(body, "resourceType") ?? "link";
-        var visibility = String(body, "visibility") ?? "private";
-        if (resourceType.Length > 40 || visibility is not ("private" or "community"))
+        var resourceType = ResourceMetadataRules.NormalizeResourceType(String(body, "resourceType"), null, resourceUrl);
+        var visibility = ResourceMetadataRules.NormalizeVisibility(String(body, "visibility") ?? "private");
+        var status = String(body, "status") ?? "active";
+        if (!ResourceMetadataRules.IsAllowedResourceType(resourceType) || visibility.Length == 0 || status is not ("active" or "archived"))
             return BadRequest(Error("invalid_resource_metadata", "The resource type or visibility is invalid."));
-        var resourceId = await store.ScalarAsync("INSERT INTO resources (owner_user_id, title, description, resource_type, resource_url, visibility, moderation_status) VALUES (@user, @title, @description, @type, @url, @visibility, 'pending'); SELECT LAST_INSERT_ID();", cancellationToken, ("@user", current.User!.Id), ("@title", title.Trim()), ("@description", description), ("@type", resourceType), ("@url", resourceUrl), ("@visibility", visibility));
+        var resourceId = await store.ScalarAsync("""
+            INSERT INTO resources
+                (owner_user_id, title, description, resource_type, resource_url, visibility, status, moderation_status)
+            VALUES (@user, @title, @description, @type, @url, @visibility, @status, 'pending');
+            SELECT LAST_INSERT_ID();
+            """, cancellationToken,
+            ("@user", current.User!.Id),
+            ("@title", title!.Trim()),
+            ("@description", description),
+            ("@type", resourceType),
+            ("@url", resourceUrl),
+            ("@visibility", visibility),
+            ("@status", status));
         await store.ExecuteAsync("INSERT INTO resource_audits (resource_id, reviewer_user_id, audit_action, notes) VALUES (@resource, @reviewer, 'created', 'Resource submitted for moderation.')", cancellationToken, ("@resource", resourceId), ("@reviewer", current.User.Id));
         return Ok(new { id = resourceId, status = "created", moderation = "pending" });
+    }
+
+    [HttpPost("resources/upload")]
+    [RequestSizeLimit(52_500_000)]
+    public async Task<IActionResult> UploadResource(
+        [FromForm] ResourceUploadRequest? request,
+        CancellationToken cancellationToken)
+    {
+        var current = await CurrentUser(cancellationToken);
+        if (current.Error is not null) return current.Error;
+        if (request is null) return BadRequest(Error("invalid_resource_file", "Provide a resource file and its details."));
+        if (!ResourceMetadataRules.IsValidTitle(request.Title))
+            return BadRequest(Error("invalid_resource_title", "Use a resource name up to 180 characters with letters, numbers, spaces, #, dashes, or underscores."));
+        if (request.Description?.Length > 4000)
+            return BadRequest(Error("description_too_long", "The resource description is too long."));
+        if (!ResourceFileStorage.TryDescribe(request.File, out var descriptor, out var fileError))
+            return BadRequest(Error("invalid_resource_file", fileError));
+
+        var visibility = ResourceMetadataRules.NormalizeVisibility(request.Visibility ?? "private");
+        var resourceStatus = request.Status ?? "active";
+        var resourceType = ResourceMetadataRules.NormalizeResourceType(request.ResourceType, descriptor!.OriginalFileName, null);
+        if (!ResourceMetadataRules.IsAllowedResourceType(resourceType)
+            || visibility.Length == 0
+            || resourceStatus is not ("active" or "archived"))
+        {
+            return BadRequest(Error("invalid_resource_metadata", "The resource type, visibility, or status is invalid."));
+        }
+
+        var storageKey = await resourceFiles.SaveAsync(request.File!, descriptor, cancellationToken);
+        try
+        {
+            var resourceId = await store.ScalarAsync("""
+                INSERT INTO resources
+                    (owner_user_id, title, description, resource_type, resource_url, visibility, status,
+                     moderation_status, file_storage_key, original_file_name, content_type, file_size_bytes)
+                VALUES (@user, @title, @description, @type, NULL, @visibility, @status,
+                        'pending', @storage_key, @file_name, @content_type, @file_size);
+                SELECT LAST_INSERT_ID();
+                """, cancellationToken,
+                ("@user", current.User!.Id),
+                ("@title", request.Title!.Trim()),
+                ("@description", request.Description),
+                ("@type", resourceType),
+                ("@visibility", visibility),
+                ("@status", resourceStatus),
+                ("@storage_key", storageKey),
+                ("@file_name", descriptor.OriginalFileName),
+                ("@content_type", descriptor.ContentType),
+                ("@file_size", request.File!.Length));
+            await store.ExecuteAsync(
+                "INSERT INTO resource_audits (resource_id, reviewer_user_id, audit_action, notes) VALUES (@resource, @reviewer, 'created', 'File resource submitted for moderation.')",
+                cancellationToken,
+                ("@resource", resourceId),
+                ("@reviewer", current.User.Id));
+            return Ok(new { id = resourceId, status = "created", moderation = "pending" });
+        }
+        catch (MySqlConnector.MySqlException exception)
+        {
+            resourceFiles.Delete(storageKey);
+            logger.LogError(exception, "Resource file metadata creation failed for owner {OwnerId}", current.User!.Id);
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, Error("resource_upload_unavailable", "The uploaded resource could not be saved."));
+        }
     }
 
     [HttpPatch("resources/{id:long}")]
@@ -719,24 +953,144 @@ public sealed class DataController : ControllerBase
         var title = String(body, "title");
         var description = String(body, "description");
         var resourceUrl = String(body, "resourceUrl");
-        if (title?.Length > 180 || description?.Length > 4000) return BadRequest(Error("resource_field_too_long", "The resource data is too long."));
-        if (!string.IsNullOrWhiteSpace(resourceUrl) && (!Uri.TryCreate(resourceUrl, UriKind.Absolute, out var parsedUrl) || parsedUrl.Scheme is not ("https" or "http")))
+        var resourceType = String(body, "resourceType");
+        var visibility = String(body, "visibility");
+        var resourceStatus = String(body, "status");
+        if (title is not null && !ResourceMetadataRules.IsValidTitle(title)
+            || description?.Length > 4000)
+            return BadRequest(Error("resource_field_invalid", "The resource name or description is invalid."));
+        if (resourceUrl is not null && !IsSafeResourceUrl(resourceUrl))
             return BadRequest(Error("invalid_resource_url", "The resource URL must be an absolute HTTP or HTTPS URL."));
-        var changed = await store.ExecuteAsync("UPDATE resources SET title = COALESCE(@title, title), description = COALESCE(@description, description), resource_url = COALESCE(@url, resource_url), moderation_status = 'pending' WHERE id = @id AND owner_user_id = @user", cancellationToken, ("@title", title), ("@description", description), ("@url", resourceUrl), ("@id", id), ("@user", current.User!.Id));
+        var normalizedVisibility = visibility is null ? null : ResourceMetadataRules.NormalizeVisibility(visibility);
+        if (normalizedVisibility is ""
+            || resourceType is not null && !ResourceMetadataRules.IsAllowedResourceType(resourceType)
+            || resourceStatus is not null && resourceStatus is not ("active" or "archived"))
+            return BadRequest(Error("invalid_resource_metadata", "The resource type or visibility is invalid."));
+        if (resourceUrl is not null)
+        {
+            var resourceRows = await store.QueryAsync(
+                "SELECT file_storage_key FROM resources WHERE id = @id AND owner_user_id = @user LIMIT 1",
+                cancellationToken,
+                ("@id", id),
+                ("@user", current.User!.Id));
+            if (resourceRows.Count == 0)
+                return NotFound(Error("resource_not_found", "The resource was not found or is not owned by this account."));
+            if (!string.IsNullOrWhiteSpace(Convert.ToString(resourceRows[0]["file_storage_key"])))
+                return BadRequest(Error("resource_source_immutable", "Uploaded files cannot be replaced with a link."));
+        }
+        var changed = await store.ExecuteAsync("""
+            UPDATE resources
+            SET title = COALESCE(@title, title),
+                description = COALESCE(@description, description),
+                resource_url = COALESCE(@url, resource_url),
+                resource_type = COALESCE(@type, resource_type),
+                visibility = COALESCE(@visibility, visibility),
+                status = COALESCE(@status, status),
+                moderation_status = 'pending'
+            WHERE id = @id AND owner_user_id = @user
+            """, cancellationToken,
+            ("@title", title?.Trim()),
+            ("@description", description),
+            ("@url", resourceUrl),
+            ("@type", resourceType?.Trim().ToLowerInvariant()),
+            ("@visibility", normalizedVisibility),
+            ("@status", resourceStatus),
+            ("@id", id),
+            ("@user", current.User!.Id));
         if (changed == 0) return NotFound(Error("resource_not_found", "The resource was not found or is not owned by this account."));
         await store.ExecuteAsync("INSERT INTO resource_audits (resource_id, reviewer_user_id, audit_action, notes) VALUES (@resource, @reviewer, 'updated', 'Owner updated the resource; moderation returned to pending.')", cancellationToken, ("@resource", id), ("@reviewer", current.User.Id));
         return Ok(new { status = "updated", moderation = "pending" });
     }
 
     [HttpDelete("resources/{id:long}")]
-    public async Task<IActionResult> DeleteResource(long id, CancellationToken cancellationToken)
+    public async Task<IActionResult> DeleteResource(
+        long id,
+        [FromBody] JsonElement body,
+        CancellationToken cancellationToken)
     {
         var current = await CurrentUser(cancellationToken);
         if (current.Error is not null) return current.Error;
-        var changed = await store.ExecuteAsync("UPDATE resources SET moderation_status = 'removed' WHERE id = @id AND owner_user_id = @user", cancellationToken, ("@id", id), ("@user", current.User!.Id));
-        if (changed == 0) return NotFound(Error("resource_not_found", "The resource was not found or is not owned by this account."));
+        var rows = await store.QueryAsync("""
+            SELECT title, file_storage_key FROM resources WHERE id = @id AND owner_user_id = @user LIMIT 1
+            """, cancellationToken, ("@id", id), ("@user", current.User!.Id));
+        if (rows.Count == 0) return NotFound(Error("resource_not_found", "The resource was not found or is not owned by this account."));
+        var expectedTitle = String(body, "confirmationName");
+        var actualTitle = Convert.ToString(rows[0]["title"]) ?? "";
+        if (!string.Equals(expectedTitle?.Trim(), actualTitle, StringComparison.Ordinal))
+            return Conflict(Error("resource_name_confirmation_required", "Type the exact resource name to confirm deletion."));
+        var storageKey = Convert.ToString(rows[0]["file_storage_key"]);
+        await store.ExecuteAsync("""
+            UPDATE resources
+            SET moderation_status = 'removed', status = 'archived',
+                file_storage_key = NULL, original_file_name = NULL, content_type = NULL, file_size_bytes = NULL
+            WHERE id = @id AND owner_user_id = @user
+            """, cancellationToken, ("@id", id), ("@user", current.User.Id));
         await store.ExecuteAsync("INSERT INTO resource_audits (resource_id, reviewer_user_id, audit_action, notes) VALUES (@resource, @reviewer, 'removed', 'Owner removed the resource.')", cancellationToken, ("@resource", id), ("@reviewer", current.User.Id));
+        if (!string.IsNullOrWhiteSpace(storageKey))
+        {
+            try
+            {
+                resourceFiles.Delete(storageKey);
+            }
+            catch (IOException exception)
+            {
+                logger.LogError(exception, "Resource file cleanup failed for resource {ResourceId}", id);
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, Error("resource_delete_cleanup_failed", "The resource was hidden but its file could not be removed from storage."));
+            }
+        }
         return Ok(new { status = "deleted" });
+    }
+
+    [HttpPatch("resources/{id:long}/status")]
+    public async Task<IActionResult> UpdateResourceStatus(
+        long id,
+        [FromBody] JsonElement body,
+        CancellationToken cancellationToken)
+    {
+        var current = await CurrentUser(cancellationToken);
+        if (current.Error is not null) return current.Error;
+        var status = String(body, "status");
+        if (status is not ("active" or "archived"))
+            return BadRequest(Error("invalid_resource_status", "Choose active or archived status."));
+        var changed = await store.ExecuteAsync(
+            "UPDATE resources SET status = @status WHERE id = @id AND owner_user_id = @user",
+            cancellationToken,
+            ("@status", status),
+            ("@id", id),
+            ("@user", current.User!.Id));
+        return changed == 0
+            ? NotFound(Error("resource_not_found", "The resource was not found or is not owned by this account."))
+            : Ok(new { status });
+    }
+
+    [HttpGet("resources/{id:long}/file")]
+    public async Task<IActionResult> DownloadResourceFile(long id, CancellationToken cancellationToken)
+    {
+        var current = await CurrentUser(cancellationToken);
+        if (current.Error is not null) return current.Error;
+        var rows = await store.QueryAsync("""
+            SELECT file_storage_key, original_file_name, content_type, owner_user_id,
+                   visibility, moderation_status, status
+            FROM resources
+            WHERE id = @id
+              AND (owner_user_id = @user
+                   OR (visibility = 'community' AND moderation_status = 'visible' AND status = 'active'))
+            LIMIT 1
+            """, cancellationToken, ("@id", id), ("@user", current.User!.Id));
+        if (rows.Count == 0 || string.IsNullOrWhiteSpace(Convert.ToString(rows[0]["file_storage_key"])))
+            return NotFound(Error("resource_file_not_found", "The downloadable resource was not found."));
+        try
+        {
+            return File(
+                resourceFiles.OpenRead(Convert.ToString(rows[0]["file_storage_key"])!),
+                Convert.ToString(rows[0]["content_type"]) ?? "application/octet-stream",
+                Convert.ToString(rows[0]["original_file_name"]) ?? "resource");
+        }
+        catch (IOException exception)
+        {
+            logger.LogError(exception, "Resource file could not be opened for download: {ResourceId}", id);
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, Error("resource_file_unavailable", "The resource file is currently unavailable."));
+        }
     }
 
     [HttpPatch("resources/{id:long}/moderation")]
@@ -1054,5 +1408,17 @@ public sealed class DataController : ControllerBase
     }
 
     private static bool IsSchoolEmail(string? email) => email is not null && email.EndsWith("@cubao.sti.edu.ph", StringComparison.OrdinalIgnoreCase) && System.Text.RegularExpressions.Regex.IsMatch(email[..^"@cubao.sti.edu.ph".Length], @"^[a-z]+\.[0-9]{6,}$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    private static bool ChatRoleAllowed(PalsUser user) => user.Role is "student" or "tutor" or "tutee";
+    private static bool IsSafeResourceUrl(string? value) => ResourceMetadataRules.IsSafeResourceUrl(value);
     private static object AccountDto(PalsAccountSummary account) => new { id = account.Id, email = account.Email, displayName = account.DisplayName, accountStatus = account.Status, role = account.Roles.FirstOrDefault() ?? "student", roles = account.Roles };
+
+    public sealed record ChatMessageRequest(string? ClientMessageId, string? Message);
+    public sealed record ChatReactionRequest(string? Reaction);
+    public sealed record ResourceUploadRequest(
+        IFormFile? File,
+        string? Title,
+        string? Description,
+        string? ResourceType,
+        string? Visibility,
+        string? Status);
 }

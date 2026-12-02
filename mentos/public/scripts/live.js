@@ -2,11 +2,15 @@
     window.PalsLive = true;
 
     const api = async (path, options = {}) => {
+        const headers = new Headers(options.headers || {});
+        if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
+            headers.set('Content-Type', 'application/json');
+        }
         const response = await fetch(`/api/v1${path}`, {
             credentials: 'same-origin',
             cache: 'no-store',
             ...options,
-            headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }
+            headers
         });
         const body = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(body?.error?.message || `Request failed (${response.status}).`);
@@ -458,8 +462,16 @@
             const url = safeResourceUrl(item.resource_url);
             const card = document.createElement('article');
             card.className = 'resource-card';
+            const isOwner = currentAccount?.id != null && String(item.owner_user_id) === String(currentAccount.id);
+            card.dataset.resourceId = String(item.id);
             const title = document.createElement('h3');
-            if (url) {
+            if (item.downloadable) {
+                const link = document.createElement('a');
+                link.href = `/api/v1/resources/${encodeURIComponent(item.id)}/file`;
+                link.textContent = item.title || 'Untitled resource';
+                link.setAttribute('download', '');
+                title.append(link);
+            } else if (url) {
                 const link = document.createElement('a');
                 link.href = url;
                 link.target = '_blank';
@@ -474,6 +486,70 @@
                 const description = document.createElement('p');
                 description.textContent = item.description;
                 card.append(description);
+            }
+            const meta = document.createElement('div');
+            meta.className = 'resource-card-meta';
+            const type = document.createElement('span');
+            type.textContent = item.resource_type || 'link';
+            const visibility = document.createElement('span');
+            visibility.textContent = item.visibility === 'community' ? 'public' : item.visibility || 'private';
+            const lifecycle = document.createElement('span');
+            lifecycle.className = 'resource-card-status';
+            lifecycle.textContent = item.status || 'active';
+            const moderation = document.createElement('span');
+            moderation.className = 'resource-card-status';
+            moderation.textContent = item.moderation_status || 'pending';
+            meta.append(type, visibility, lifecycle, moderation);
+            card.append(meta);
+
+            if (isOwner) {
+                const actions = document.createElement('details');
+                actions.className = 'resource-actions';
+                actions.addEventListener('contextmenu', event => {
+                    event.preventDefault();
+                    actions.open = true;
+                });
+                const summary = document.createElement('summary');
+                summary.textContent = 'Actions';
+                const menu = document.createElement('div');
+                menu.className = 'resource-action-menu';
+                const addAction = (label, callback) => {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.textContent = label;
+                    button.addEventListener('click', () => {
+                        actions.open = false;
+                        callback();
+                    });
+                    menu.append(button);
+                };
+                addAction(item.status === 'archived' ? 'Restore' : 'Archive', async () => {
+                    try {
+                        await api(`/resources/${encodeURIComponent(item.id)}/status`, {
+                            method: 'PATCH',
+                            body: JSON.stringify({ status: item.status === 'archived' ? 'active' : 'archived' })
+                        });
+                        await loadResources();
+                    } catch (error) {
+                        status(document.querySelector('[data-resource-results]'), error.message, true);
+                    }
+                });
+                addAction('Edit', () => openResourceEditor(item));
+                addAction('Delete', () => openResourceDelete(item));
+                if (item.downloadable) {
+                    const download = document.createElement('a');
+                    download.href = `/api/v1/resources/${encodeURIComponent(item.id)}/file`;
+                    download.setAttribute('download', '');
+                    download.textContent = 'Download';
+                    menu.append(download);
+                }
+                actions.append(summary, menu);
+                card.append(actions);
+                card.addEventListener('contextmenu', event => {
+                    if (event.target.closest('a,button,summary')) return;
+                    event.preventDefault();
+                    actions.open = true;
+                });
             }
             return card;
         });
@@ -499,11 +575,51 @@
             empty.hidden = visible > 0;
             empty.textContent = items.length
                 ? 'No resources match your search.'
-                : 'No approved resources are available yet.';
+                : 'No public resources are available yet. Add one to start your learning shelf.';
             if (results) results.textContent = `Showing ${visible} of ${items.length} resources`;
         };
         search?.addEventListener('input', filter);
         filter();
+    }
+
+    async function loadResources() {
+        const response = await api('/resources');
+        renderResources(response.items || []);
+    }
+
+    function openResourceEditor(resource = null) {
+        const dialog = document.querySelector('[data-resource-dialog]');
+        const form = dialog?.querySelector('[data-resource-form]');
+        if (!dialog || !form) return;
+        form.reset();
+        form.elements.resourceId.value = resource?.id || '';
+        form.elements.owner.value = currentAccount?.display_name || currentAccount?.displayName || currentAccount?.email || '';
+        form.elements.title.value = resource?.title || '';
+        form.elements.description.value = resource?.description || '';
+        form.elements.resourceUrl.value = resource?.resource_url || '';
+        form.elements.resourceType.value = resource?.resource_type || 'auto';
+        form.elements.visibility.value = resource?.visibility === 'community' ? 'public' : resource?.visibility || 'private';
+        form.elements.status.value = resource?.status || 'active';
+        dialog.querySelector('[data-resource-dialog-title]').textContent = resource ? 'Edit resource' : 'Add resource';
+        dialog.querySelector('[data-resource-save]').textContent = resource ? 'Save changes' : 'Post & save';
+        dialog.querySelector('[data-resource-file-field]').hidden = Boolean(resource);
+        dialog.querySelector('[data-resource-url-field]').hidden = Boolean(resource?.downloadable);
+        status(form.querySelector('[data-resource-status]'), '');
+        dialog.showModal();
+        form.elements.title.focus();
+    }
+
+    function openResourceDelete(resource) {
+        const dialog = document.querySelector('[data-resource-delete-dialog]');
+        const form = dialog?.querySelector('[data-resource-delete-form]');
+        if (!dialog || !form) return;
+        form.reset();
+        form.dataset.resourceId = String(resource.id);
+        dialog.querySelector('[data-resource-delete-instruction]').textContent =
+            `This permanently removes “${resource.title}” and its uploaded file, if any.`;
+        status(form.querySelector('[data-resource-delete-status]'), '');
+        dialog.showModal();
+        form.elements.confirmationName.focus();
     }
 
     function renderSettings(consent) {
@@ -569,7 +685,24 @@
             if (pageUrl === 'sessions') renderSessions((await api('/sessions')).items || []);
             if (pageUrl === 'feedback') renderFeedback((await api('/feedback')).items || []);
             if (pageUrl === 'resources') {
-                renderResources((await api('/resources')).items || []);
+                await initializeResourcesPage();
+            }
+
+            async function initializeResourcesPage() {
+                await loadResources();
+                const dialog = document.querySelector('[data-resource-dialog]');
+                const form = dialog?.querySelector('[data-resource-form]');
+                const deleteDialog = document.querySelector('[data-resource-delete-dialog]');
+                document.querySelectorAll('[data-resource-add]').forEach(button => {
+                    button.addEventListener('click', () => openResourceEditor());
+                });
+                dialog?.querySelectorAll('[data-resource-dialog-close], [data-resource-dialog-cancel]').forEach(button => {
+                    button.addEventListener('click', () => dialog.close());
+                });
+                deleteDialog?.querySelector('[data-resource-delete-cancel]')?.addEventListener('click', () => deleteDialog.close());
+                form?.addEventListener('submit', event => {
+                    event.preventDefault();
+                });
             }
             if (pageUrl === 'analytics') await renderAnalytics();
             if (pageUrl === 'settings') renderSettings(await api('/analytics/consent'));
@@ -636,11 +769,79 @@
             event.preventDefault();
             event.stopImmediatePropagation();
             const data = new FormData(form);
+            const resourceId = String(data.get('resourceId') || '');
+            const title = String(data.get('title') || '').trim();
+            const resourceUrl = String(data.get('resourceUrl') || '').trim();
+            const file = data.get('file');
+            const save = form.querySelector('[data-resource-save]');
+            const resourceStatus = form.querySelector('[data-resource-status]');
+            if (!/^[\p{L}\p{N} #_-]+$/u.test(title)) {
+                status(resourceStatus, 'Use letters, numbers, spaces, #, dashes, or underscores in the resource name.', true);
+                return;
+            }
+            if (!resourceId && !(file instanceof File && file.size > 0) && !resourceUrl) {
+                status(resourceStatus, 'Choose a file or provide a resource URL.', true);
+                return;
+            }
+            if (file instanceof File && file.size > 50_000_000) {
+                status(resourceStatus, 'Files must be 50 MB or smaller.', true);
+                return;
+            }
+
+            save.disabled = true;
+            status(resourceStatus, 'Saving resource…');
+            const metadata = {
+                title,
+                description: String(data.get('description') || ''),
+                resourceType: String(data.get('resourceType') || 'auto'),
+                visibility: String(data.get('visibility') || 'private'),
+                status: String(data.get('status') || 'active')
+            };
             try {
-                await api('/resources', { method: 'POST', body: JSON.stringify({ title: data.get('title'), description: data.get('description'), resourceUrl: data.get('resourceUrl'), resourceType: 'link', visibility: 'community' }) });
-                status(form.querySelector('[data-resource-status]'), 'Resource submitted for review.');
+                if (!resourceId && file instanceof File && file.size > 0) {
+                    const formData = new FormData();
+                    formData.append('File', file);
+                    Object.entries(metadata).forEach(([key, value]) => formData.append(key, value));
+                    await api('/resources/upload', { method: 'POST', body: formData });
+                } else {
+                    const body = { ...metadata };
+                    if (resourceUrl) body.resourceUrl = resourceUrl;
+                    else if (resourceId) body.resourceUrl = null;
+                    await api(resourceId ? `/resources/${encodeURIComponent(resourceId)}` : '/resources', {
+                        method: resourceId ? 'PATCH' : 'POST',
+                        body: JSON.stringify(body)
+                    });
+                }
+                status(resourceStatus, 'Resource saved. New or edited resources are reviewed before public listing.');
                 form.reset();
-            } catch (error) { status(form.querySelector('[data-resource-status]'), error.message, true); }
+                form.closest('dialog')?.close();
+                await loadResources();
+            } catch (error) {
+                status(resourceStatus, error.message, true);
+            } finally {
+                save.disabled = false;
+            }
+        }
+        if (form.matches('[data-resource-delete-form]')) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            const id = form.dataset.resourceId;
+            const submit = form.querySelector('[type="submit"]');
+            const deleteStatus = form.querySelector('[data-resource-delete-status]');
+            submit.disabled = true;
+            status(deleteStatus, 'Deleting resource…');
+            try {
+                await api(`/resources/${encodeURIComponent(id)}`, {
+                    method: 'DELETE',
+                    body: JSON.stringify({ confirmationName: form.elements.confirmationName.value })
+                });
+                form.closest('dialog')?.close();
+                await loadResources();
+            } catch (error) {
+                status(deleteStatus, error.message, true);
+            } finally {
+                submit.disabled = false;
+            }
         }
         if (form.matches('[data-request-form]')) {
             event.preventDefault();

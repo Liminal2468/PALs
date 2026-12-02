@@ -1,5 +1,9 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.DataProtection;
 using Palsys.Server;
 using Palsys.Server.Configuration;
@@ -62,8 +66,32 @@ builder.Services.ConfigureApplicationCookie(options =>
 builder.Services.AddScoped<DeveloperIdentityStore>();
 builder.Services.AddScoped<MfaReplayStore>();
 builder.Services.AddScoped<PalsDataStore>();
+builder.Services.AddSingleton<ResourceFileStorage>();
+builder.Services.AddHostedService<ChatAuditRetentionService>();
 builder.Services.AddSingleton<MatchingAlgorithmRegistry>();
 builder.Services.AddSingleton<PendingLoginStore>();
+builder.Services.AddSingleton<ChatMessageSendQueue>();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        context.HttpContext.Response.Headers["Retry-After"] = "60";
+        await context.HttpContext.Response.WriteAsJsonAsync(
+            new { error = new { code = "rate_limit_exceeded", message = "Too many chat requests. Try again shortly." } },
+            cancellationToken);
+    };
+    options.AddPolicy("chat-read", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            ChatRateLimitKey(context),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 60,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true,
+            }));
+});
 
 var app = builder.Build();
 
@@ -101,6 +129,71 @@ if (args.Length > 0 && args[0].Equals("--cli", StringComparison.Ordinal))
 }
 
 app.UseExceptionHandler();
+app.UseRouting();
+app.Use(async (context, next) =>
+{
+    var path = context.Request.Path.Value ?? string.Empty;
+    var method = context.Request.Method;
+    if (!path.StartsWith("/internal/v1/chat/", StringComparison.OrdinalIgnoreCase)
+        || (method != HttpMethods.Get && method != HttpMethods.Post))
+    {
+        await next();
+        return;
+    }
+
+    var configuredHostKey = builder.Configuration["HOST_SHARED_KEY"] ?? "";
+    var providedHostKey = context.Request.Headers["X-Pals-Host-Key"].FirstOrDefault() ?? "";
+    var configuredBytes = Encoding.UTF8.GetBytes(configuredHostKey);
+    var providedBytes = Encoding.UTF8.GetBytes(providedHostKey);
+    if (configuredBytes.Length == 0
+        || configuredBytes.Length != providedBytes.Length
+        || !CryptographicOperations.FixedTimeEquals(configuredBytes, providedBytes))
+    {
+        await next();
+        return;
+    }
+
+    var startedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+    await next();
+
+    try
+    {
+        await using var auditScope = app.Services.CreateAsyncScope();
+        var store = auditScope.ServiceProvider.GetRequiredService<PalsDataStore>();
+        var sessionKey = context.Request.Headers["X-Pals-Session"].FirstOrDefault();
+        var user = string.IsNullOrWhiteSpace(sessionKey)
+            ? null
+            : await store.FindSessionUserAsync(sessionKey, CancellationToken.None);
+        var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        long? conversationId = null;
+        for (var index = 0; index < segments.Length - 1; index++)
+        {
+            if (segments[index] == "conversations"
+                && long.TryParse(segments[index + 1], out var parsedConversationId))
+            {
+                conversationId = parsedConversationId;
+                break;
+            }
+        }
+
+        await store.RecordChatApiCallAsync(
+            user?.Id,
+            conversationId,
+            method,
+            path,
+            context.Response.StatusCode,
+            context.Response.StatusCode == StatusCodes.Status429TooManyRequests,
+            (int)System.Diagnostics.Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds,
+            CancellationToken.None);
+    }
+    catch (MySqlConnector.MySqlException exception)
+    {
+        app.Services.GetRequiredService<ILoggerFactory>()
+            .CreateLogger("ChatApiCallAudit")
+            .LogError(exception, "Chat API metadata logging failed.");
+    }
+});
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.Use(async (context, next) =>
@@ -176,7 +269,18 @@ static void LoadDotEnv(string? path, ISet<string> processEnvironmentKeys)
             Environment.SetEnvironmentVariable(key, setting);
             processEnvironmentKeys.Add(key);
         }
+
     }
+}
+
+static string ChatRateLimitKey(HttpContext context)
+{
+    var sessionKey = context.Request.Headers["X-Pals-Session"].ToString();
+    if (string.IsNullOrWhiteSpace(sessionKey))
+        return $"ip:{context.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
+
+    var digest = SHA256.HashData(Encoding.UTF8.GetBytes(sessionKey));
+    return Convert.ToHexString(digest);
 }
 
 static string ReadPassword()

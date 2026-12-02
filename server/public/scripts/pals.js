@@ -94,6 +94,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         initializeProfile();
         initializeDeveloperSystem();
         void initializeDeveloperUsers();
+        void initializeDeveloperDatabase();
+        void initializeDeveloperResources();
+        void initializeDeveloperRequests();
+        void initializeDeveloperChat();
         void initializeTelemetry();
     }
 
@@ -274,6 +278,798 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         refresh?.addEventListener('click', checkHealth);
         await checkHealth();
+    }
+
+    async function initializeDeveloperDatabase() {
+        const page = content.querySelector('[data-database-page]');
+        if (!page) return;
+        const status = page.querySelector('[data-database-status]');
+        const detail = page.querySelector('[data-database-detail]');
+        const engine = page.querySelector('[data-database-engine]');
+        const version = page.querySelector('[data-database-version]');
+        const tableCount = page.querySelector('[data-database-table-count]');
+        const checkedAt = page.querySelector('[data-database-checked-at]');
+        const tableBody = page.querySelector('[data-database-tables]');
+        const errorMessage = page.querySelector('[data-database-error]');
+        const browser = page.querySelector('[data-database-browser]');
+        const selectedTable = page.querySelector('[data-database-selected-table]');
+        const pageSummary = page.querySelector('[data-database-page-summary]');
+        const pageNumber = page.querySelector('[data-database-page-number]');
+        const browserError = page.querySelector('[data-database-browser-error]');
+        const browserHead = page.querySelector('[data-database-columns]');
+        const browserBody = page.querySelector('[data-database-rows]');
+        const previousPage = page.querySelector('[data-database-previous]');
+        const nextPage = page.querySelector('[data-database-next]');
+        const refresh = content.querySelector('[data-database-refresh]');
+        if (!status || !tableBody || !refresh || !browser || !browserHead || !browserBody) return;
+
+        let currentTable = '';
+        let currentTablePage = 1;
+        let tableRequestId = 0;
+
+        const showTable = async (tableName, requestedPage) => {
+            const requestId = ++tableRequestId;
+            currentTable = tableName;
+            currentTablePage = requestedPage;
+            browser.hidden = false;
+            selectedTable.textContent = tableName;
+            pageSummary.textContent = 'Loading rows…';
+            pageNumber.textContent = '—';
+            browserError.hidden = true;
+            previousPage.disabled = true;
+            nextPage.disabled = true;
+            browser.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            try {
+                const endpoint = `/dev/database/tables/${encodeURIComponent(tableName)}?page=${requestedPage}`;
+                const response = await fetch(endpoint, { cache: 'no-store' });
+                const result = await response.json().catch(() => ({}));
+                if (requestId !== tableRequestId) return;
+                if (!response.ok) throw new Error(result?.error?.message || `HTTP ${response.status}`);
+                const data = result?.data;
+                if (!data || !Array.isArray(data.columns) || !Array.isArray(data.rows) || typeof data.totalRows !== 'number')
+                    throw new Error('The table response was invalid.');
+
+                currentTablePage = data.page;
+                selectedTable.textContent = data.name;
+                browserHead.replaceChildren();
+                const headingRow = document.createElement('tr');
+                for (const column of data.columns) {
+                    const heading = document.createElement('th');
+                    heading.scope = 'col';
+                    heading.textContent = column.name;
+                    heading.title = `${column.dataType}${column.isNullable ? ' · nullable' : ' · required'}`;
+                    headingRow.append(heading);
+                }
+                browserHead.append(headingRow);
+                browserBody.replaceChildren();
+
+                if (data.rows.length === 0) {
+                    const row = document.createElement('tr');
+                    const cell = document.createElement('td');
+                    cell.colSpan = Math.max(1, data.columns.length);
+                    cell.textContent = 'This table has no rows on this page.';
+                    row.append(cell);
+                    browserBody.append(row);
+                }
+
+                for (const values of data.rows) {
+                    const row = document.createElement('tr');
+                    for (const column of data.columns) {
+                        const cell = document.createElement('td');
+                        const value = values[column.name];
+                        cell.textContent = value === null || value === undefined
+                            ? 'NULL'
+                            : typeof value === 'object' ? JSON.stringify(value) : String(value);
+                        row.append(cell);
+                    }
+                    browserBody.append(row);
+                }
+
+                const totalPages = Math.max(1, Math.min(1000, Math.ceil(data.totalRows / data.pageSize)));
+                pageSummary.textContent = `${Number(data.totalRows).toLocaleString()} rows · ordered by primary key${data.totalRows > data.pageSize * 1000 ? ' · browsing capped at 25,000 rows' : ''}${data.activityColumn ? ` · activity timestamp: ${data.activityColumn} (UTC)` : ''}`;
+                pageNumber.textContent = `Page ${data.page} of ${totalPages}`;
+                previousPage.disabled = data.page <= 1;
+                nextPage.disabled = data.page >= totalPages;
+            } catch (error) {
+                if (requestId !== tableRequestId) return;
+                browserHead.replaceChildren();
+                browserBody.replaceChildren();
+                pageSummary.textContent = 'Table rows could not be loaded.';
+                browserError.textContent = `Unable to inspect ${tableName}: ${error.message}`;
+                browserError.hidden = false;
+                console.error('Unable to inspect developer database table:', error);
+            }
+        };
+
+        const createActivityLink = table => {
+            const link = document.createElement('a');
+            link.className = 'database-activity-link';
+            link.href = '#database-browser';
+            link.dataset.databaseTable = table.name;
+            const values = Array.isArray(table.recentActivity)
+                ? table.recentActivity.map(value => Math.max(0, Number(value) || 0))
+                : null;
+
+            if (values?.length) {
+                const maximum = Math.max(1, ...values);
+                const points = values.map((value, index) => {
+                    const x = values.length === 1 ? 80 : index * 160 / (values.length - 1);
+                    const y = 22 - value / maximum * 20;
+                    return `${x.toFixed(1)},${y.toFixed(1)}`;
+                }).join(' ');
+                const total = values.reduce((sum, value) => sum + value, 0);
+                const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+                const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+                svg.classList.add('database-sparkline');
+                svg.setAttribute('viewBox', '0 0 160 24');
+                svg.setAttribute('role', 'img');
+                svg.setAttribute('aria-label', `Activity over the last 14 days by ${table.activityColumn}`);
+                line.setAttribute('points', points);
+                svg.append(line);
+                const count = document.createElement('span');
+                count.className = 'database-activity-total';
+                count.textContent = total.toLocaleString();
+                link.setAttribute('aria-label', `Inspect ${table.name}; ${count.textContent} records by ${table.activityColumn} over the last 14 days`);
+                link.title = `Last 14 days by ${table.activityColumn} (UTC)`;
+                link.append(svg, count);
+            } else {
+                const unavailable = document.createElement('span');
+                unavailable.className = 'database-activity-empty';
+                unavailable.textContent = 'View table';
+                link.setAttribute('aria-label', `Inspect ${table.name}; no indexed activity timestamp is available`);
+                link.append(unavailable);
+            }
+            return link;
+        };
+
+        const loadOverview = async () => {
+            refresh.disabled = true;
+            status.removeAttribute('data-status');
+            status.textContent = 'Checking…';
+            detail.textContent = 'Running a live database query';
+            errorMessage.hidden = true;
+            try {
+                const response = await fetch('/dev/database', { cache: 'no-store' });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(result?.error?.message || `HTTP ${response.status}`);
+                if (!result?.data || !Array.isArray(result.data.tables) || typeof result.data.tableCount !== 'number')
+                    throw new Error('The database overview response was invalid.');
+
+                status.dataset.status = 'alive';
+                status.textContent = 'Connected';
+                detail.textContent = 'Live query completed successfully';
+                engine.textContent = result.data.engine || 'MariaDB / MySQL';
+                version.textContent = result.data.serverVersion || 'Version unavailable';
+                tableCount.textContent = Number(result.data.tableCount).toLocaleString();
+                checkedAt.textContent = `Checked ${new Date(result.data.checkedAt).toLocaleTimeString()}`;
+                tableBody.replaceChildren();
+
+                if (result.data.tables.length === 0) {
+                    const row = document.createElement('tr');
+                    const emptyCell = document.createElement('td');
+                    emptyCell.colSpan = 3;
+                    emptyCell.textContent = 'No browseable tables were reported.';
+                    row.append(emptyCell);
+                    tableBody.append(row);
+                    return;
+                }
+
+                for (const table of result.data.tables) {
+                    const row = document.createElement('tr');
+                    const nameCell = document.createElement('th');
+                    const countCell = document.createElement('td');
+                    const activityCell = document.createElement('td');
+                    nameCell.scope = 'row';
+                    nameCell.textContent = table.name || 'Unknown table';
+                    countCell.textContent = table.estimatedRows === null
+                        ? '—'
+                        : Number(table.estimatedRows).toLocaleString();
+                    activityCell.append(createActivityLink(table));
+                    row.append(nameCell, countCell, activityCell);
+                    tableBody.append(row);
+                }
+            } catch (error) {
+                status.dataset.status = 'error';
+                status.textContent = 'Unavailable';
+                detail.textContent = 'The live database query failed';
+                tableBody.replaceChildren();
+                const row = document.createElement('tr');
+                const errorCell = document.createElement('td');
+                errorCell.colSpan = 3;
+                errorCell.textContent = 'Database overview could not be loaded.';
+                row.append(errorCell);
+                tableBody.append(row);
+                errorMessage.textContent = `Unable to load database overview: ${error.message}`;
+                errorMessage.hidden = false;
+                console.error('Unable to load developer database overview:', error);
+            } finally {
+                refresh.disabled = false;
+            }
+        };
+
+        refresh.addEventListener('click', loadOverview);
+        tableBody.addEventListener('click', event => {
+            const link = event.target.closest('[data-database-table]');
+            if (!link) return;
+            event.preventDefault();
+            void showTable(link.dataset.databaseTable, 1);
+        });
+        previousPage?.addEventListener('click', () => {
+            if (currentTable && currentTablePage > 1) void showTable(currentTable, currentTablePage - 1);
+        });
+        nextPage?.addEventListener('click', () => {
+            if (currentTable) void showTable(currentTable, currentTablePage + 1);
+        });
+        await loadOverview();
+    }
+
+    async function initializeDeveloperResources() {
+        const page = content.querySelector('[data-resources-page]');
+        if (!page) return;
+        const tableBody = page.querySelector('[data-resource-rows]');
+        const search = page.querySelector('[data-resource-search]');
+        const statusFilter = page.querySelector('[data-resource-status-filter]');
+        const status = page.querySelector('[data-resources-status]');
+        const errorMessage = page.querySelector('[data-resources-error]');
+        const refresh = content.querySelector('[data-resources-refresh]');
+        const addButton = page.querySelector('[data-resource-add]');
+        const editor = page.querySelector('[data-resource-editor]');
+        const editorForm = page.querySelector('[data-resource-editor-form]');
+        const deleteDialog = page.querySelector('[data-resource-delete-dialog]');
+        const deleteForm = page.querySelector('[data-resource-delete-form]');
+        if (!tableBody || !search || !statusFilter || !status || !refresh
+            || !addButton || !editor || !editorForm || !deleteDialog || !deleteForm) return;
+
+        let resources = [];
+        let deleteTarget = null;
+        const request = async (path, options = {}) => {
+            const response = await fetch(path, { cache: 'no-store', ...options });
+            const result = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(result?.error?.message || `HTTP ${response.status}`);
+            return result;
+        };
+        const closeEditor = () => editor.close();
+        const openEditor = resource => {
+            editorForm.reset();
+            editorForm.elements.resourceId.value = resource?.id || '';
+            editorForm.elements.owner.value = document.querySelector('.header-user .user-name')?.textContent || '';
+            editorForm.elements.title.value = resource?.title || '';
+            editorForm.elements.description.value = resource?.description || '';
+            editorForm.elements.resourceUrl.value = resource?.resource_url || '';
+            editorForm.elements.resourceType.value = resource?.resource_type || 'auto';
+            editorForm.elements.visibility.value = resource?.visibility === 'community' ? 'public' : resource?.visibility || 'private';
+            editorForm.elements.status.value = resource?.status || 'active';
+            page.querySelector('[data-resource-editor-title]').textContent = resource ? 'Edit resource' : 'Add resource';
+            page.querySelector('[data-resource-editor-save]').textContent = resource ? 'Save changes' : 'Post & save';
+            page.querySelector('[data-resource-file-field]').hidden = Boolean(resource);
+            page.querySelector('[data-resource-url-field]').hidden = Boolean(resource?.downloadable);
+            setFormStatus(editorForm.querySelector('[data-resource-editor-status]'), '');
+            editor.showModal();
+            editorForm.elements.title.focus();
+        };
+        const openDeleteDialog = resource => {
+            deleteTarget = resource;
+            deleteForm.reset();
+            page.querySelector('[data-resource-delete-instruction]').textContent =
+                `This permanently removes “${resource.title}” and its uploaded file, if any.`;
+            setFormStatus(deleteForm.querySelector('[data-resource-delete-status]'), '');
+            deleteDialog.showModal();
+            deleteForm.elements.confirmationName.focus();
+        };
+
+        const updateCounts = () => {
+            const counts = {
+                total: resources.length,
+                pending: resources.filter(resource => resource.moderation_status === 'pending').length,
+                visible: resources.filter(resource => resource.moderation_status === 'visible').length,
+                other: resources.filter(resource => ['flagged', 'removed'].includes(resource.moderation_status)).length
+            };
+            Object.entries(counts).forEach(([key, count]) => {
+                const target = page.querySelector(`[data-resource-count="${key}"]`);
+                if (target) target.textContent = count.toLocaleString();
+            });
+        };
+
+        const renderResources = () => {
+            const query = search.value.trim().toLocaleLowerCase();
+            const moderationStatus = statusFilter.value;
+            const filtered = resources.filter(resource => {
+                const matchesStatus = moderationStatus === 'all' || resource.moderation_status === moderationStatus;
+                const searchable = [resource.title, resource.description, resource.owner_name, resource.resource_type]
+                    .filter(value => typeof value === 'string').join(' ').toLocaleLowerCase();
+                return matchesStatus && searchable.includes(query);
+            });
+            tableBody.replaceChildren();
+
+            if (filtered.length === 0) {
+                const row = document.createElement('tr');
+                const emptyCell = document.createElement('td');
+                emptyCell.colSpan = 9;
+                emptyCell.textContent = resources.length === 0
+                    ? 'No resources have been submitted yet.'
+                    : 'No resources match these filters.';
+                row.append(emptyCell);
+                tableBody.append(row);
+            }
+
+            for (const resource of filtered) {
+                const row = document.createElement('tr');
+                const resourceCell = document.createElement('td');
+                const title = document.createElement('strong');
+                const description = document.createElement('span');
+                title.className = 'resource-title';
+                title.textContent = resource.title || 'Untitled resource';
+                description.className = 'resource-description';
+                description.textContent = resource.description || 'No description';
+                resourceCell.append(title, description);
+
+                const ownerCell = document.createElement('td');
+                ownerCell.textContent = resource.owner_name || 'PALs member';
+                const typeCell = document.createElement('td');
+                typeCell.textContent = resource.resource_type || 'link';
+                const visibilityCell = document.createElement('td');
+                visibilityCell.textContent = resource.visibility === 'community' ? 'public' : resource.visibility || 'private';
+                const lifecycleCell = document.createElement('td');
+                const lifecyclePill = document.createElement('span');
+                lifecyclePill.className = 'telemetry-pill resource-status';
+                lifecyclePill.dataset.status = resource.status || 'active';
+                lifecyclePill.textContent = resource.status || 'active';
+                lifecycleCell.append(lifecyclePill);
+                const statusCell = document.createElement('td');
+                const statusPill = document.createElement('span');
+                statusPill.className = 'telemetry-pill resource-status';
+                statusPill.dataset.status = resource.moderation_status || 'unknown';
+                statusPill.textContent = resource.moderation_status || 'unknown';
+                statusCell.append(statusPill);
+                const submittedCell = document.createElement('td');
+                const submittedDate = new Date(resource.created_at);
+                submittedCell.textContent = Number.isNaN(submittedDate.getTime())
+                    ? '—'
+                    : submittedDate.toLocaleDateString();
+                const sourceCell = document.createElement('td');
+                if (resource.downloadable) {
+                    const download = document.createElement('a');
+                    download.href = `/dev/resources/${encodeURIComponent(resource.id)}/file`;
+                    download.textContent = 'Download';
+                    sourceCell.append(download);
+                } else if (typeof resource.resource_url === 'string') {
+                    try {
+                        const resourceUrl = new URL(resource.resource_url);
+                        if (resourceUrl.protocol === 'https:' || resourceUrl.protocol === 'http:') {
+                            const link = document.createElement('a');
+                            link.href = resourceUrl.href;
+                            link.target = '_blank';
+                            link.rel = 'noopener noreferrer';
+                            link.textContent = 'Open';
+                            sourceCell.append(link);
+                        }
+                    } catch {
+                        sourceCell.textContent = '—';
+                    }
+                }
+
+                const actionsCell = document.createElement('td');
+                const actions = document.createElement('details');
+                actions.className = 'resource-actions';
+                actions.addEventListener('contextmenu', event => {
+                    event.preventDefault();
+                    actions.open = true;
+                });
+                const summary = document.createElement('summary');
+                summary.textContent = 'Actions';
+                const menu = document.createElement('div');
+                menu.className = 'resource-action-menu';
+                const actionButton = (label, callback) => {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.textContent = label;
+                    button.addEventListener('click', () => {
+                        actions.open = false;
+                        callback();
+                    });
+                    return button;
+                };
+                menu.append(
+                    actionButton(resource.status === 'archived' ? 'Restore' : 'Archive', async () => {
+                        try {
+                            await request(`/dev/resources/${encodeURIComponent(resource.id)}/status`, {
+                                method: 'PATCH',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ status: resource.status === 'archived' ? 'active' : 'archived' }),
+                            });
+                            await loadResources();
+                        } catch (error) {
+                            errorMessage.textContent = `Unable to change resource status: ${error.message}`;
+                            errorMessage.hidden = false;
+                        }
+                    }),
+                    actionButton('Edit', () => openEditor(resource)),
+                    actionButton('Delete', () => openDeleteDialog(resource))
+                );
+                if (resource.downloadable) {
+                    const download = document.createElement('a');
+                    download.href = `/dev/resources/${encodeURIComponent(resource.id)}/file`;
+                    download.textContent = 'Download';
+                    menu.append(download);
+                }
+                actions.append(summary, menu);
+                actionsCell.append(actions);
+                row.append(resourceCell, ownerCell, typeCell, visibilityCell, lifecycleCell, statusCell, submittedCell, sourceCell, actionsCell);
+                row.addEventListener('contextmenu', event => {
+                    if (event.target.closest('a,button,summary')) return;
+                    event.preventDefault();
+                    actions.open = true;
+                });
+                tableBody.append(row);
+            }
+            status.textContent = `Showing ${filtered.length} of ${resources.length} loaded resources (latest 100).`;
+        };
+
+        const loadResources = async () => {
+            refresh.disabled = true;
+            errorMessage.hidden = true;
+            status.textContent = 'Loading resources…';
+            try {
+                const response = await fetch('/dev/resources', { cache: 'no-store' });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(result?.error?.message || `HTTP ${response.status}`);
+                if (!Array.isArray(result?.items)) throw new Error('The resource response was invalid.');
+                resources = result.items;
+                updateCounts();
+                renderResources();
+            } catch (error) {
+                resources = [];
+                updateCounts();
+                tableBody.replaceChildren();
+                const row = document.createElement('tr');
+                const errorCell = document.createElement('td');
+                errorCell.colSpan = 9;
+                errorCell.textContent = 'Resource data is unavailable.';
+                row.append(errorCell);
+                tableBody.append(row);
+                status.textContent = 'Resource data could not be loaded.';
+                errorMessage.textContent = `Unable to load resources: ${error.message}`;
+                errorMessage.hidden = false;
+                console.error('Unable to load developer resources:', error);
+            } finally {
+                refresh.disabled = false;
+            }
+        };
+
+        search.addEventListener('input', renderResources);
+        statusFilter.addEventListener('change', renderResources);
+        refresh.addEventListener('click', loadResources);
+        addButton.addEventListener('click', () => openEditor(null));
+        page.querySelector('[data-resource-editor-close]').addEventListener('click', closeEditor);
+        page.querySelector('[data-resource-editor-cancel]').addEventListener('click', closeEditor);
+        page.querySelector('[data-resource-delete-cancel]').addEventListener('click', () => deleteDialog.close());
+        editorForm.addEventListener('submit', async event => {
+            event.preventDefault();
+            const data = new FormData(editorForm);
+            const resourceId = String(data.get('resourceId') || '');
+            const title = String(data.get('title') || '').trim();
+            const file = data.get('file');
+            const resourceUrl = String(data.get('resourceUrl') || '').trim();
+            const statusNode = editorForm.querySelector('[data-resource-editor-status]');
+            const save = page.querySelector('[data-resource-editor-save]');
+            if (!/^[\p{L}\p{N} #_-]+$/u.test(title)) {
+                setFormStatus(statusNode, 'Use letters, numbers, spaces, #, dashes, or underscores in the resource name.', true);
+                return;
+            }
+            if (!resourceId && !(file instanceof File && file.size > 0) && !resourceUrl) {
+                setFormStatus(statusNode, 'Choose a file or provide a resource URL.', true);
+                return;
+            }
+            if (file instanceof File && file.size > 50_000_000) {
+                setFormStatus(statusNode, 'Files must be 50 MB or smaller.', true);
+                return;
+            }
+
+            save.disabled = true;
+            setFormStatus(statusNode, 'Saving resource…');
+            const metadata = {
+                title,
+                description: String(data.get('description') || ''),
+                resourceType: String(data.get('resourceType') || 'auto'),
+                visibility: String(data.get('visibility') || 'private'),
+                status: String(data.get('status') || 'active'),
+            };
+            try {
+                if (!resourceId && file instanceof File && file.size > 0) {
+                    const formData = new FormData();
+                    formData.append('File', file);
+                    Object.entries(metadata).forEach(([key, value]) => formData.append(key, value));
+                    const response = await fetch('/dev/resources/upload', { method: 'POST', body: formData, cache: 'no-store' });
+                    const result = await response.json().catch(() => ({}));
+                    if (!response.ok) throw new Error(result?.error?.message || `HTTP ${response.status}`);
+                } else {
+                    const body = { ...metadata };
+                    if (resourceUrl) body.resourceUrl = resourceUrl;
+                    await request(resourceId ? `/dev/resources/${encodeURIComponent(resourceId)}` : '/dev/resources', {
+                        method: resourceId ? 'PATCH' : 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(body),
+                    });
+                }
+                editor.close();
+                await loadResources();
+            } catch (error) {
+                setFormStatus(statusNode, `Unable to save resource: ${error.message}`, true);
+            } finally {
+                save.disabled = false;
+            }
+        });
+        deleteForm.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (!deleteTarget) return;
+            const submit = deleteForm.querySelector('[type="submit"]');
+            submit.disabled = true;
+            const deleteStatus = deleteForm.querySelector('[data-resource-delete-status]');
+            setFormStatus(deleteStatus, 'Deleting resource…');
+            try {
+                await request(`/dev/resources/${encodeURIComponent(deleteTarget.id)}`, {
+                    method: 'DELETE',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ confirmationName: deleteForm.elements.confirmationName.value }),
+                });
+                deleteDialog.close();
+                deleteTarget = null;
+                await loadResources();
+            } catch (error) {
+                setFormStatus(deleteStatus, error.message, true);
+            } finally {
+                submit.disabled = false;
+            }
+        });
+        await loadResources();
+    }
+
+    async function initializeDeveloperRequests() {
+        const page = content.querySelector('[data-requests-page]');
+        if (!page) return;
+        const tableBody = page.querySelector('[data-request-rows]');
+        const status = page.querySelector('[data-requests-status]');
+        const errorMessage = page.querySelector('[data-requests-error]');
+        const refresh = page.querySelector('[data-requests-refresh]');
+
+        const loadRequests = async () => {
+            refresh.disabled = true;
+            errorMessage.hidden = true;
+            status.textContent = 'Loading requests…';
+            try {
+                const response = await fetch('/dev/requests', { cache: 'no-store' });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(result?.error?.message || `HTTP ${response.status}`);
+                if (!Array.isArray(result?.items)) throw new Error('The request response was invalid.');
+                tableBody.replaceChildren();
+
+                for (const request of result.items) {
+                    const row = document.createElement('tr');
+                    const need = document.createElement('td');
+                    const detail = document.createElement('span');
+                    const level = document.createElement('small');
+                    need.textContent = request.requested_help || 'No learning need specified';
+                    detail.className = 'resource-description';
+                    detail.textContent = `Current proficiency: ${request.current_proficiency ?? 'Not specified'}`;
+                    level.append(detail);
+                    need.append(level);
+
+                    const student = document.createElement('td');
+                    student.textContent = request.requester_name || request.requester_email || 'Student';
+                    const subject = document.createElement('td');
+                    subject.textContent = [request.subject, request.topic].filter(Boolean).join(' · ') || '—';
+                    const format = document.createElement('td');
+                    format.textContent = String(request.preferred_format || 'either').replaceAll('_', ' ');
+                    const requestStatus = document.createElement('td');
+                    requestStatus.textContent = request.request_status || 'unknown';
+                    const submitted = document.createElement('td');
+                    submitted.textContent = formatDateTime(request.created_at);
+                    row.append(need, student, subject, format, requestStatus, submitted);
+                    tableBody.append(row);
+                }
+
+                if (!result.items.length) {
+                    const row = document.createElement('tr');
+                    const cell = document.createElement('td');
+                    cell.colSpan = 6;
+                    cell.textContent = 'No learning requests have been submitted.';
+                    row.append(cell);
+                    tableBody.append(row);
+                }
+                status.textContent = `${result.items.length} learning request(s) loaded.`;
+            } catch (error) {
+                tableBody.replaceChildren();
+                const row = document.createElement('tr');
+                const cell = document.createElement('td');
+                cell.colSpan = 6;
+                cell.textContent = 'Learning request data is unavailable.';
+                row.append(cell);
+                tableBody.append(row);
+                status.textContent = 'Learning requests could not be loaded.';
+                errorMessage.textContent = `Unable to load requests: ${error.message}`;
+                errorMessage.hidden = false;
+                console.error('Unable to load developer requests:', error);
+            } finally {
+                refresh.disabled = false;
+            }
+        };
+
+        refresh.addEventListener('click', loadRequests);
+        await loadRequests();
+    }
+
+    async function initializeDeveloperChat() {
+        const page = content.querySelector('[data-developer-chat]');
+        if (!page) return;
+        const tabs = [...page.querySelectorAll('[data-chat-tab]')];
+        const refresh = page.querySelector('[data-chat-refresh]');
+        const error = page.querySelector('[data-chat-error]');
+        const form = page.querySelector('[data-announcement-form]');
+        const formStatus = page.querySelector('[data-announcement-status]');
+        const submit = page.querySelector('[data-announcement-submit]');
+        const endpoints = {
+            logs: '/dev/chat/moderation/logs',
+            calls: '/dev/chat/moderation/calls',
+            violations: '/dev/chat/moderation/violations',
+            announcements: '/dev/chat/announcements',
+        };
+        const columns = { logs: 6, calls: 7, violations: 6, announcements: 5 };
+        let activeTab = 'logs';
+
+        const makeRow = values => {
+            const row = document.createElement('tr');
+            values.forEach(value => {
+                const cell = document.createElement('td');
+                if (value instanceof Node) cell.append(value);
+                else cell.textContent = String(value ?? '—');
+                row.append(cell);
+            });
+            return row;
+        };
+
+        const renderTab = (name, items) => {
+            const tableBody = page.querySelector(`[data-chat-rows="${name}"]`);
+            tableBody.replaceChildren();
+            const rows = items.map(item => {
+                if (name === 'logs') {
+                    return makeRow([
+                        item.message_id,
+                        item.conversation_id,
+                        item.sender_name,
+                        item.sender_role,
+                        item.moderation_status,
+                        formatDateTime(item.sent_at),
+                    ]);
+                }
+                if (name === 'calls') {
+                    const limited = document.createElement('span');
+                    limited.className = 'telemetry-pill';
+                    limited.dataset.status = item.rate_limited ? 'error' : 'alive';
+                    limited.textContent = item.rate_limited ? 'Yes' : 'No';
+                    return makeRow([
+                        formatDateTime(item.created_at),
+                        item.account_name || item.account_user_id || 'Unknown',
+                        item.http_method,
+                        item.route,
+                        item.response_status,
+                        limited,
+                        `${item.duration_ms ?? 0} ms`,
+                    ]);
+                }
+                if (name === 'violations') {
+                    return makeRow([
+                        item.user_name || item.user_id,
+                        item.user_role,
+                        item.conversation_id,
+                        item.peer_name || item.peer_user_id,
+                        item.trigger_code,
+                        formatDateTime(item.created_at),
+                    ]);
+                }
+                return makeRow([
+                    item.title,
+                    String(item.audience_role || 'all_learners').replaceAll('_', ' '),
+                    item.status,
+                    item.author_name,
+                    formatDateTime(item.published_at),
+                ]);
+            });
+            if (rows.length) {
+                tableBody.replaceChildren(...rows);
+            } else {
+                const row = document.createElement('tr');
+                const cell = document.createElement('td');
+                cell.colSpan = columns[name];
+                cell.textContent = `No ${name === 'calls' ? 'chat API calls' : name} found.`;
+                row.append(cell);
+                tableBody.append(row);
+            }
+        };
+
+        const loadTab = async (name = activeTab) => {
+            const tableBody = page.querySelector(`[data-chat-rows="${name}"]`);
+            tableBody.replaceChildren();
+            const loadingRow = document.createElement('tr');
+            const loadingCell = document.createElement('td');
+            loadingCell.colSpan = columns[name];
+            loadingCell.textContent = 'Loading…';
+            loadingRow.append(loadingCell);
+            tableBody.append(loadingRow);
+            error.hidden = true;
+            try {
+                const response = await fetch(endpoints[name], { cache: 'no-store' });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(result?.error?.message || `HTTP ${response.status}`);
+                if (!Array.isArray(result?.items)) throw new Error('The chat moderation response was invalid.');
+                renderTab(name, result.items);
+            } catch (loadError) {
+                const row = document.createElement('tr');
+                const cell = document.createElement('td');
+                cell.colSpan = columns[name];
+                cell.textContent = 'This chat moderation view is unavailable.';
+                row.append(cell);
+                tableBody.replaceChildren(row);
+                error.textContent = `Unable to load ${name}: ${loadError.message}`;
+                error.hidden = false;
+                console.error(`Unable to load developer chat ${name}:`, loadError);
+            }
+        };
+
+        const selectTab = name => {
+            activeTab = name;
+            tabs.forEach(tab => {
+                const selected = tab.dataset.chatTab === name;
+                tab.setAttribute('aria-selected', String(selected));
+                tab.tabIndex = selected ? 0 : -1;
+            });
+            page.querySelectorAll('[data-chat-panel]').forEach(panel => {
+                panel.hidden = panel.dataset.chatPanel !== name;
+            });
+            void loadTab(name);
+        };
+
+        tabs.forEach((tab, index) => {
+            tab.addEventListener('click', () => selectTab(tab.dataset.chatTab));
+            tab.addEventListener('keydown', event => {
+                if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+                event.preventDefault();
+                const offset = event.key === 'ArrowRight' ? 1 : -1;
+                const next = tabs[(index + offset + tabs.length) % tabs.length];
+                selectTab(next.dataset.chatTab);
+                next.focus();
+            });
+        });
+        refresh.addEventListener('click', () => void loadTab());
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            submit.disabled = true;
+            setFormStatus(formStatus, 'Publishing…');
+            error.hidden = true;
+            try {
+                const body = Object.fromEntries(new FormData(form).entries());
+                const response = await fetch('/dev/chat/announcements', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body),
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(result?.error?.message || `HTTP ${response.status}`);
+                form.reset();
+                setFormStatus(formStatus, 'Announcement published.');
+                await loadTab('announcements');
+            } catch (publishError) {
+                setFormStatus(formStatus, `Unable to publish: ${publishError.message}`, true);
+                console.error('Unable to publish system announcement:', publishError);
+            } finally {
+                submit.disabled = false;
+            }
+        });
+        selectTab(activeTab);
+    }
+
+    function formatDateTime(value) {
+        const date = new Date(value);
+        return Number.isNaN(date.getTime()) ? '—' : date.toLocaleString();
     }
 
     function initializeTutors() {

@@ -1,4 +1,6 @@
 using System.Threading.RateLimiting;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.HttpOverrides;
 using Mentos.Host.Webend;
@@ -58,6 +60,16 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0,
                 AutoReplenishment = true,
             }));
+    options.AddPolicy("chat-read", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            ChatRateLimitKey(context),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 60,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true,
+            }));
 });
 builder.Services.AddHttpClient("dbserv", client =>
 {
@@ -104,4 +116,14 @@ static void LoadDotEnv(string? path, ISet<string> processEnvironmentKeys)
 
         Environment.SetEnvironmentVariable(key, setting);
     }
+}
+
+static string ChatRateLimitKey(HttpContext context)
+{
+    if (!context.Request.Cookies.TryGetValue(PalsSessionAuthenticationHandler.SessionCookie, out var sessionKey)
+        || string.IsNullOrWhiteSpace(sessionKey))
+        return $"ip:{context.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
+
+    var digest = SHA256.HashData(Encoding.UTF8.GetBytes(sessionKey));
+    return Convert.ToHexString(digest);
 }

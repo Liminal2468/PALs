@@ -1,0 +1,80 @@
+<div class="topbar">
+    <div>
+        <div class="topbar-title">Messages</div>
+        <div class="topbar-sub">Study-session conversations</div>
+    </div>
+    <div class="topbar-actions"><button class="btn-ghost" type="button" data-navigate="sessions">View sessions</button></div>
+</div>
+
+<div class="sub-content messages-content">
+    <div class="messages-workspace" data-message-workspace>
+        <aside class="message-rail" aria-label="Conversations">
+            <div class="message-rail-heading">
+                <div>
+                    <p class="page-eyebrow">Study sessions</p>
+                    <h1>Conversations</h1>
+                </div>
+                <span class="message-count" data-message-count>0</span>
+            </div>
+            <label class="message-search-label" for="messageSearch">Find a conversation</label>
+            <input id="messageSearch" class="message-search" type="search" data-message-search placeholder="Search conversations">
+            <button class="message-announcements" type="button" data-message-announcements>
+                <span aria-hidden="true">✦</span>
+                <span><strong>System announcements</strong><small>Updates from PALs staff</small></span>
+            </button>
+            <div class="message-conversation-list" data-message-conversation-list role="group" aria-label="Choose a conversation"></div>
+            <p class="message-list-empty" data-message-list-empty>Loading conversations…</p>
+        </aside>
+
+        <section class="message-thread" aria-label="Conversation">
+            <div class="message-thread-empty" data-message-selection-empty>
+                <span class="message-empty-icon" aria-hidden="true">···</span>
+                <h2>Choose a conversation</h2>
+                <p>Messages are shared with the participants in a tutoring session.</p>
+            </div>
+
+            <div class="message-thread-active" data-message-thread hidden>
+                <header class="message-thread-header">
+                    <button class="message-back" type="button" data-message-back aria-label="Back to conversations">‹</button>
+                    <div class="message-peer-avatar" data-message-peer-avatar aria-hidden="true"></div>
+                    <div class="message-thread-title">
+                        <h2 data-message-subject></h2>
+                        <p data-message-peer></p>
+                    </div>
+                    <span class="message-online-label" data-message-session-status></span>
+                </header>
+
+                <div class="message-session-context">
+                    <span class="message-context-icon" aria-hidden="true">↗</span>
+                    <span class="message-context-copy">
+                        <small>STUDY SESSION</small>
+                        <strong data-message-session-title></strong>
+                    </span>
+                    <time class="message-context-time" data-message-session-time></time>
+                </div>
+
+                <div class="message-stream" data-message-list role="log" aria-live="polite" aria-relevant="additions text" tabindex="0"></div>
+
+                <div class="message-quick-replies" aria-label="Suggested replies">
+                    <span>Quick reply</span>
+                    <button type="button" data-message-reply="Thanks, that helps!">Thanks, that helps!</button>
+                    <button type="button" data-message-reply="Could you explain that another way?">Explain another way</button>
+                </div>
+
+                <p class="message-announcement-note" data-announcement-note hidden>Read-only channel · Only PALs administrators and developers can publish announcements.</p>
+                <form class="message-composer" data-message-form>
+                    <label class="visually-hidden" for="messageInput">Write a message</label>
+                    <textarea id="messageInput" name="message" rows="2" maxlength="2000" placeholder="Write a message…" required></textarea>
+                    <div class="message-composer-footer">
+                        <span class="message-composer-hint">Enter to send · Shift+Enter for a new line</span>
+                        <span class="message-character-count" data-message-character-count>0 / 2000</span>
+                        <button class="btn-primary" type="submit" data-message-send disabled>Send</button>
+                    </div>
+                    <p class="form-status message-form-status" data-message-status role="status" aria-live="polite"></p>
+                </form>
+            </div>
+        </section>
+    </div>
+
+    <p class="help-error message-error" data-message-error role="alert" hidden></p>
+</div>

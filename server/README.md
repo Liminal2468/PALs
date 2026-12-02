@@ -144,6 +144,15 @@ Admins and developers can also view the read-only student directory in the
 developer dashboard. Tutor/tutee-only identities do not receive the directory
 navigation or API data.
 
+The developer dashboard also includes a live database connection/schema
+overview and a read-only inventory of the latest 100 learning resources. Both
+views are restricted to administrator/developer Identity roles; table row
+figures are database estimates. The database view can inspect rows in
+paginated, read-only table views; credential/session tables and secret,
+binary, or JSON columns are excluded, long text is truncated, and browsing is
+capped at 25,000 rows per table. Activity charts use indexed timestamp columns
+and show the previous 14 UTC days.
+
 ## Database schemas
 
 The active schemas are under [`database/schema/`](database/schema/). The v1

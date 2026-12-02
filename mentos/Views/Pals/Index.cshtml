@@ -1,9 +1,9 @@
 @{
     ViewData["Title"] = "PALs: STI College Cubao SHS | Homepage";
     ViewData["Description"] = "PALs peer-assisted learning dashboard.";
-    ViewData["Stylesheet"] = "/styles/pals.css?v=20261130-reference-ui";
+    ViewData["Stylesheet"] = "/styles/pals.css?v=20261202-header-alignment";
     ViewData["PageType"] = "pals";
-    ViewData["Scripts"] = new[] { "/scripts/pals.js?v=20261130-reference-ui", "/scripts/live.js?v=20261130-reference-ui" };
+    ViewData["Scripts"] = new[] { "/scripts/pals.js?v=20261201-messages", "/scripts/messages.js?v=chat-api-v2", "/scripts/live.js?v=20261201-messages" };
 }
 
     <!--container for theme-->
@@ -52,6 +52,10 @@
             <div class="nav-item" data-page="sessions">
                 <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-calendar-icon lucide-calendar"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>
                 <span class="nav-text">Sessions</span>
+            </div>
+            <div class="nav-item" data-page="messages">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.4L3 21l2.1-5.4A8.5 8.5 0 1 1 21 11.5Z"/><path d="M8 11h8M8 15h5"/></svg>
+                <span class="nav-text">Messages</span>
             </div>
             <div class="nav-item" data-page="resources">
                 <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-square-library-icon lucide-square-library"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 7v10"/><path d="M11 7v10"/><path d="m15 7 2 10"/></svg>
