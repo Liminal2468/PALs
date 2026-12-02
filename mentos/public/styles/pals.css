@@ -2760,6 +2760,19 @@ main{
     top:18px;
 }
 
+.resource-submit-panel > .btn-primary{
+    margin-top:14px;
+}
+
+.resource-editor-dialog{
+    max-height:90vh;
+    overflow:auto;
+}
+
+.resource-editor-dialog [hidden]{
+    display:none!important;
+}
+
 .resource-search-label{
     display:block;
     margin-bottom:6px;
@@ -2780,6 +2793,7 @@ main{
 }
 
 .resource-card{
+    position:relative;
     padding:14px;
     border:1px solid var(--border);
     border-radius:10px;
@@ -2807,6 +2821,81 @@ main{
     font-size:12px;
     line-height:1.55;
     overflow-wrap:anywhere;
+}
+
+.resource-card-meta{
+    display:flex;
+    flex-wrap:wrap;
+    gap:6px;
+    margin-top:10px;
+}
+
+.resource-card-meta span{
+    padding:3px 7px;
+    border-radius:999px;
+    background:var(--bg-stat);
+    color:var(--text-secondary);
+    font-size:9px;
+    text-transform:capitalize;
+}
+
+.resource-card-meta .resource-card-status{
+    background:var(--bg-chip-active);
+    color:var(--text-chip-active);
+}
+
+.resource-actions{
+    position:absolute;
+    top:10px;
+    right:10px;
+}
+
+.resource-actions summary{
+    padding:5px 8px;
+    border:1px solid var(--border);
+    border-radius:7px;
+    background:var(--bg-card);
+    color:var(--text-primary);
+    cursor:pointer;
+    font-size:10px;
+    list-style:none;
+}
+
+.resource-actions summary::-webkit-details-marker{
+    display:none;
+}
+
+.resource-action-menu{
+    position:absolute;
+    top:calc(100% + 4px);
+    right:0;
+    z-index:5;
+    display:grid;
+    min-width:120px;
+    padding:4px;
+    border:1px solid var(--border);
+    border-radius:8px;
+    background:var(--bg-card);
+    box-shadow:0 10px 24px rgb(0 0 0 / 16%);
+}
+
+.resource-action-menu button,
+.resource-action-menu a{
+    padding:8px;
+    border:0;
+    border-radius:5px;
+    background:transparent;
+    color:var(--text-primary);
+    cursor:pointer;
+    font:inherit;
+    font-size:11px;
+    text-align:left;
+    text-decoration:none;
+}
+
+.resource-action-menu button:hover,
+.resource-action-menu a:hover{
+    background:var(--bg-chip-active);
 }
 
 .settings-intro{

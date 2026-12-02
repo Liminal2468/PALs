@@ -67,7 +67,9 @@ public sealed class HostDbservClient
         request.Content = content;
         try
         {
-            using var response = await clients.CreateClient("dbserv").SendAsync(request, cancellationToken);
+            var client = clients.CreateClient("dbserv");
+            client.Timeout = TimeSpan.FromMinutes(3);
+            using var response = await client.SendAsync(request, cancellationToken);
             var responseContent = await response.Content.ReadAsStringAsync(cancellationToken);
             return new DbservResponse(response.StatusCode, responseContent, response.Content.Headers.ContentType?.ToString() ?? "application/json");
         }
@@ -89,22 +91,26 @@ public sealed class HostDbservClient
         if (string.IsNullOrWhiteSpace(sharedKey))
             return DbservFileResponse.Error(HttpStatusCode.ServiceUnavailable, "{\"error\":{\"code\":\"dbserv_not_configured\",\"message\":\"The HOST-to-DBSERV shared key is not configured.\"}}");
 
-        var request = new HttpRequestMessage(HttpMethod.Get, path);
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
         request.Headers.Add("X-Pals-Host-Key", sharedKey);
         if (!string.IsNullOrWhiteSpace(sessionKey)) request.Headers.Add("X-Pals-Session", sessionKey);
+        HttpResponseMessage? response = null;
         try
         {
-            var response = await clients.CreateClient("dbserv").SendAsync(
+            var client = clients.CreateClient("dbserv");
+            client.Timeout = TimeSpan.FromMinutes(3);
+            response = await client.SendAsync(
                 request,
                 HttpCompletionOption.ResponseHeadersRead,
                 cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
+                var statusCode = response.StatusCode;
                 var errorContent = await response.Content.ReadAsStringAsync(cancellationToken);
                 var contentType = response.Content.Headers.ContentType?.ToString() ?? "application/json";
                 response.Dispose();
-                request.Dispose();
-                return DbservFileResponse.Error(response.StatusCode, errorContent, contentType);
+                response = null;
+                return DbservFileResponse.Error(statusCode, errorContent, contentType);
             }
 
             var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
@@ -113,17 +119,21 @@ public sealed class HostDbservClient
             if (!string.IsNullOrWhiteSpace(fileName))
                 fileName = Path.GetFileName(fileName.Trim('"').Replace('\\', '/'));
             var responseContentType = response.Content.Headers.ContentType?.MediaType ?? "application/octet-stream";
-            return new DbservFileResponse(response.StatusCode, stream, responseContentType, fileName, null, response, request);
+            var ownedResponse = response;
+            response = null;
+            return new DbservFileResponse(ownedResponse.StatusCode, stream, responseContentType, fileName, null, ownedResponse);
         }
         catch (HttpRequestException)
         {
-            request.Dispose();
             return DbservFileResponse.Error(HttpStatusCode.BadGateway, "{\"error\":{\"code\":\"dbserv_unreachable\",\"message\":\"The database service could not be reached.\"}}");
         }
         catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            request.Dispose();
             return DbservFileResponse.Error(HttpStatusCode.GatewayTimeout, "{\"error\":{\"code\":\"dbserv_timeout\",\"message\":\"The database service did not respond in time.\"}}");
+        }
+        finally
+        {
+            response?.Dispose();
         }
     }
 
@@ -139,8 +149,7 @@ public sealed class DbservFileResponse(
     string contentType,
     string? fileName,
     string? errorContent,
-    HttpResponseMessage? response,
-    HttpRequestMessage? request) : IDisposable
+    HttpResponseMessage? response) : IDisposable
 {
     public HttpStatusCode StatusCode { get; } = statusCode;
     public Stream? Stream { get; } = stream;
@@ -152,12 +161,11 @@ public sealed class DbservFileResponse(
         HttpStatusCode statusCode,
         string content,
         string contentType = "application/json") =>
-        new(statusCode, null, contentType, null, content, null, null);
+        new(statusCode, null, contentType, null, content, null);
 
     public void Dispose()
     {
         Stream?.Dispose();
         response?.Dispose();
-        request?.Dispose();
     }
 }
