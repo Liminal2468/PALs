@@ -159,8 +159,10 @@ or shared secrets in YAML, source control, or logs.
 | POST | /api/v1/sessions | Connection alias; requires a valid request, matched peer, and explicit start/end time |
 | PATCH | /api/v1/sessions/{id} | Applies validated status transitions; only the invited peer can confirm a requested session, and each transition is audited |
 | GET | /api/v1/chat/conversations | Lists the current user's study-session conversations |
-| GET | /api/v1/chat/conversations/{id}/messages | Reads paginated messages for a conversation member |
+| GET | /api/v1/chat/conversations/{id}/messages | Reads paginated messages with sender-role tags and reaction counts for a conversation member |
+| GET | /api/v1/chat/announcements | Lists published system announcements visible to the current learner role |
 | POST | /api/v1/chat/conversations/{id}/messages | Persists and returns a message; requires a client UUID, blocks configured explicit language with 422, is idempotent per sender, and queues up to 50 pending writes per account at no more than 5 sends/second |
+| POST | /api/v1/chat/messages/{messageId}/reaction | Toggles one allowlisted reaction for a visible message in a conversation the current user can access |
 | GET | /api/v1/dashboard | Returns live account dashboard aggregates |
 
 ### Calendar schedule
@@ -180,10 +182,13 @@ DATETIME(3) values and requires the end not to precede the start.
 
 | Method | Path | Status and behavior |
 |---|---|---|
-| GET | /api/v1/resources | Lists visible resources and the current user's own resources |
-| POST | /api/v1/resources | Creates a resource in pending moderation state |
+| GET | /api/v1/resources | Lists approved public resources and all resources owned by the current user |
+| POST | /api/v1/resources | Creates a link resource in pending moderation state; visibility `public` maps to the schema's `community` value |
+| POST | /api/v1/resources/upload | Uploads a validated PDF, DOCX, TXT, PNG, JPG, GIF, or WEBP file up to 50 MB; stores it outside the public web root |
 | PATCH | /api/v1/resources/{id} | Updates an owned resource, returns it to pending moderation, and records an audit |
-| DELETE | /api/v1/resources/{id} | Soft-removes an owned resource and records an audit |
+| PATCH | /api/v1/resources/{id}/status | Sets an owned resource lifecycle to `active` or `archived`, independently of moderation status |
+| DELETE | /api/v1/resources/{id} | Requires `{"confirmationName":"exact resource title"}`; removes an owned resource and its stored file |
+| GET | /api/v1/resources/{id}/file | Downloads an owned file or an active, approved public file through an authenticated route |
 | PATCH | /api/v1/resources/{id}/moderation | Administrator/developer moderation update; records an approval, flag, or removal audit |
 | GET | /api/v1/feedback | Lists visible feedback posts and vote counts |
 | POST | /api/v1/feedback | Creates a feedback post |
@@ -197,9 +202,8 @@ DATETIME(3) values and requires the end not to precede the start.
 The populated dashboard, profile, tutor/tutee matching, session, feedback, and
 analytics views use authenticated account data. Connection requests create
 pending sessions that require invitee confirmation. Analytics page views and
-page-duration events are emitted only with active consent. Resource
-update/delete controls and a dedicated administrator management screen are not
-yet present in the preserved UI.
+page-duration events are emitted only with active consent. Learners can manage
+only their own resources; edits return a resource to pending moderation.
 
 ### Deferred authentication routes
 
@@ -245,11 +249,16 @@ X-Pals-Host-Key; user-scoped routes also require X-Pals-Session.
 | GET/POST/PATCH | /internal/v1/sessions | Reads or updates sessions; POST aliases the validated connection flow |
 | GET | /internal/v1/chat/conversations | Lists persistent conversations for the authenticated session participant |
 | GET | /internal/v1/chat/conversations/{id}/messages | Reads up to 100 newest visible messages for a conversation member; optional `beforeMessageId` cursor |
+| GET | /internal/v1/chat/announcements | Lists published announcements visible to the learner's role |
 | POST | /internal/v1/chat/conversations/{id}/messages | Persists a moderated message for a conversation member; requires a client UUID, limits text to 2,000 characters, and queues up to 50 pending writes per account at no more than 5 sends/second |
+| POST | /internal/v1/chat/messages/{messageId}/reaction | Toggles an allowlisted reaction after checking active conversation membership |
 | GET | /internal/v1/analytics/consent | Returns the current account's active consent status |
 | POST | /internal/v1/analytics/consent | Grants or withdraws analytics participation |
 | GET/POST/PATCH/DELETE | /internal/v1/schedule | Reads, creates, updates, or deactivates calendar events |
-| GET/POST/PATCH/DELETE | /internal/v1/resources | Resource listing and ownership-checked mutations with audit records |
+| GET/POST/PATCH/DELETE | /internal/v1/resources | Resource listing, ownership-checked mutations, and name-confirmed deletion |
+| POST | /internal/v1/resources/upload | Validates and stores a resource file up to 50 MB |
+| GET | /internal/v1/resources/{id}/file | Streams a file only to its owner or to an eligible public-resource reader |
+| PATCH | /internal/v1/resources/{id}/status | Changes the owner-controlled `active`/`archived` lifecycle field |
 | PATCH | /internal/v1/resources/{id}/moderation | Admin/developer moderation mutation with audit record |
 | GET/POST | /internal/v1/feedback | Feedback listing and creation |
 | POST | /internal/v1/feedback/{id}/votes | Records a feedback vote |
@@ -293,7 +302,18 @@ The DBSERV developer interface has a separate Identity-cookie flow:
 | GET | /dev/users | Lists student account summaries; admin/developer Identity roles only |
 | GET | /dev/database | Checks the live database connection and returns table inventory with 14-day activity series; admin/developer Identity roles only |
 | GET | /dev/database/tables/{tableName} | Reads a paginated table view; writes and credential/session data are excluded; admin/developer Identity roles only |
-| GET | /dev/resources | Lists the latest 100 resource summaries for the developer dashboard; admin/developer Identity roles only |
+| GET | /dev/requests | Lists student learning requests; admin/developer Identity roles only |
+| GET | /dev/resources | Lists the latest 100 resources for the developer dashboard; admin/developer Identity roles only |
+| POST | /dev/resources | Creates a resource with the signed-in PALs admin/developer as its immutable owner |
+| POST | /dev/resources/upload | Uploads a validated resource file up to 50 MB |
+| PATCH | /dev/resources/{id} | Edits a resource and returns it to pending moderation |
+| PATCH | /dev/resources/{id}/status | Sets resource lifecycle to `active` or `archived` |
+| DELETE | /dev/resources/{id} | Requires the exact resource title as confirmation |
+| GET | /dev/resources/{id}/file | Downloads a resource file |
+| GET | /dev/chat/moderation/logs | Lists message metadata without message text |
+| GET | /dev/chat/moderation/calls | Lists recent chat GET/POST metadata and rate-limit results |
+| GET | /dev/chat/moderation/violations | Lists user, conversation, counterpart, trigger, and time for blocked messages; excludes text |
+| GET/POST | /dev/chat/announcements | Lists announcements and publishes read-only learner-channel announcements |
 | GET | /dev/mfa | Reads the current account's TOTP status |
 | POST | /dev/mfa/setup | Creates an `otpauth://` setup URI and manual key for the authenticated account |
 | POST | /dev/mfa/confirm | Verifies the setup code, enables TOTP, and returns one-time recovery codes |
@@ -315,6 +335,7 @@ Active schema files are under database/schema/:
 | schema_v9_profile_management.sql | Profile bio/section/preferences, account and session audits, and safe page metadata |
 | schema_v10_unique_user_emails.sql | Consolidates duplicate local-school accounts and enforces unique email addresses |
 | schema_v11_chat.sql | Ensures the messages table exists, links study sessions to conversations, backfills participants, and adds client message idempotency IDs |
+| schema_v12_chat_resources.sql | Adds reaction and announcement tables, text-free moderation/API metadata, and resource lifecycle/file metadata |
 
 These scripts are not applied automatically. The runtime dbpals account should
 retain application CRUD privileges; use a separate migration administrator to
@@ -324,8 +345,12 @@ profile, management, audit, and page metadata routes require v9.
 Persistent chat requires schema v11. Session creation also creates its
 conversation and participant memberships in the same transaction. Chat reads
 and writes are member-only; writes use client UUID idempotency and a 2,000
-character input limit. Read routes are limited to 60 requests per minute and
-message writes to 12 per minute, per hashed session key.
+character input limit. Read routes are limited to 60 requests per minute.
+Writes use a per-account FIFO queue with up to 50 waiting sends and a 200 ms
+minimum interval between sends. Schema v12 is required for reactions,
+announcements, and moderation/API metadata. Moderation/API metadata excludes
+message text and is pruned after 90 days; this cleanup does not delete chat
+messages.
 
 The v9 migration stores page metadata only. It does not permit arbitrary file
 paths, HTML uploads, source-file reads, or public access to server internals.
