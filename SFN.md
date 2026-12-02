@@ -368,24 +368,22 @@ As for the checklist here are the parts done (although i use a table seems that 
 
 > Project: PALs -- Algorithmic Peer-Assisted Learning Web Application
 
-## Progress Legend
+### Progress Legend
 
 - **Not started:** `[ ]`
-- **In progress:** `[ ]` followed by `— In progress`
-- **Complete:** `[x]`
+- **In progress:** `[ / ]` followed by `-  In progress`
+- **Complete:** `[ x ]`
 
-------------------------------------------------------------------------
+# Phase 1 - Planning
 
-# Phase 1 --- Planning
-
-## Requirements
+### Requirements
 
 -   [ ] Finalize functional requirements
 -   [ ] Finalize non-functional requirements
-- [x] Define user roles ✅ 2026-10-16
+-   [x] Define user roles 
 -   [ ] Finalize research scope
 
-## Architecture
+### Architecture
 
 -   [x] Select frontend stack
 -   [x] Select backend stack
@@ -394,11 +392,9 @@ As for the checklist here are the parts done (although i use a table seems that 
 -   [ ] Draw ER Diagram
 -   [ ] Draw API architecture
 
-------------------------------------------------------------------------
+# Phase 2 - UI / UX
 
-# Phase 2 --- UI / UX
-
-## Screens / Wireframes
+### Screens / Wireframes
 
 -   [x] Landing Page
 -   [x] Login
@@ -414,19 +410,17 @@ As for the checklist here are the parts done (although i use a table seems that 
 -   [x] Settings
 -   [x] Admin Panel
 
-## UX
+### UX
 
--   [ ] User flow — In progress
+-   [ ] User flow -  In progress
 -   [x] Navigation
--   [ ] Responsive design — In progress
--   [ ] Accessibility — In progress
--   [ ] Dark mode — In progress
+-   [ ] Responsive design -  In progress
+-   [ ] Accessibility -  In progress
+-   [ ] Dark mode -  In progress
 
-------------------------------------------------------------------------
+# Phase 3  Database
 
-# Phase 3 --- Database
-
-## Tables
+### Tables
 
 -   [x] Users
 -   [x] Profiles
@@ -443,7 +437,7 @@ As for the checklist here are the parts done (although i use a table seems that 
 -   [x] Analytics
 -   [x] Audit Logs
 
-## Database Tasks
+### Database Tasks
 
 -   [x] Primary keys
 -   [x] Foreign keys
@@ -451,18 +445,16 @@ As for the checklist here are the parts done (although i use a table seems that 
 -   [x] Constraints
 -   [ ] Backups
 
-------------------------------------------------------------------------
+# Phase 4 - Backend
 
-# Phase 4 --- Backend
-
-## Authentication
+### Authentication
 
 -   [x] Login
 -   [x] Logout
 -   [x] Registration
 -   [x] Session Management
 
-## API
+### API
 
 -   [x] Authentication API
 -   [x] Profile API
@@ -472,18 +464,16 @@ As for the checklist here are the parts done (although i use a table seems that 
 -   [x] Feedback API
 -   [x] Analytics API
 
-## Business Logic
+### Business Logic
 
 -   [x] Matching Engine
 -   [x] Scheduling
 -   [ ] Notifications
 -   [ ] Rating System
 
-------------------------------------------------------------------------
+# Phase 5 - Frontend
 
-# Phase 5 --- Frontend
-
-## Components
+### Components
 
 -   [x] Navbar
 -   [x] Sidebar
@@ -496,11 +486,9 @@ As for the checklist here are the parts done (although i use a table seems that 
 -   [x] Profile
 -   [x] Dashboard Widgets
 
-------------------------------------------------------------------------
+# Phase 6 - Matching Algorithm
 
-# Phase 6 --- Matching Algorithm
-
-## Inputs
+### Inputs
 
 -   [x] Subject
 -   [x] Grade Level
@@ -512,7 +500,7 @@ As for the checklist here are the parts done (although i use a table seems that 
 -   [ ] Ratings
 -   [ ] Reliability
 
-## Scoring
+### Scoring
 
 -   [ ] Subject Match (35%)
 -   [ ] Schedule Match (25%)
@@ -521,23 +509,21 @@ As for the checklist here are the parts done (although i use a table seems that 
 -   [ ] Rating (5%)
 -   [ ] Reliability (5%)
 
-## Output
+### Output
 
 -   [x] Rank candidates
 -   [ ] Return Top 5 matches
 
-------------------------------------------------------------------------
+# Phase 7 - Security
 
-# Phase 7 --- Security
-
-## Authentication
+### Authentication
 
 -   [x] Password hashing
 -   [x] HTTPS
 -   [ ] Secure Cookies
 -   [x] Session Tokens
 
-## Protection
+### Protection
 
 -   [x] Input validation
 -   [x] SQL Injection protection
@@ -545,17 +531,15 @@ As for the checklist here are the parts done (although i use a table seems that 
 -   [ ] CSRF protection
 -   [x] Rate limiting
 
-## Permissions
+### Permissions
 
 -   [x] Student
 -   [x] Tutor
 -   [x] Admin
 
-------------------------------------------------------------------------
+# Phase 8 - Moderation
 
-# Phase 8 --- Moderation
-
-## Automated Filtering
+### Automated Filtering
 
 -   [x] Profanity
 -   [ ] Personal Information
@@ -565,15 +549,13 @@ As for the checklist here are the parts done (although i use a table seems that 
 -   [ ] Threats
 -   [ ] Harassment
 
-## Reporting
+### Reporting
 
 -   [ ] User reports
 -   [ ] Admin review
 -   [ ] Suspension system
 
-------------------------------------------------------------------------
-
-# Phase 9 --- Terms & Policies
+# Phase 9 - Terms & Policies
 
 -   [x] Terms & Conditions
 -   [ ] Privacy Policy
@@ -582,11 +564,9 @@ As for the checklist here are the parts done (although i use a table seems that 
 -   [ ] Academic Use Policy
 -   [ ] Community Guidelines
 
-------------------------------------------------------------------------
+# Phase 10 - Analytics
 
-# Phase 10 --- Analytics
-
-## Metrics
+### Metrics
 
 -   [ ] Login Frequency
 -   [ ] Session Duration
@@ -596,32 +576,28 @@ As for the checklist here are the parts done (although i use a table seems that 
 -   [ ] Subject Popularity
 -   [ ] Retention Rate
 
-------------------------------------------------------------------------
+# Phase 11 - Testing
 
-# Phase 11 --- Testing
-
-## Functional
+### Functional
 
 -   [x] Unit Testing
 -   [ ] Integration Testing
 -   [ ] API Testing
 
-## Quality
+### Quality
 
 -   [ ] Performance Testing
 -   [ ] Security Testing
 -   [ ] UI Testing
 -   [ ] ISO 25010 Evaluation
 
-## Research
+### Research
 
 -   [ ] Questionnaire 1
 -   [ ] Longitudinal Analytics
 -   [ ] Questionnaire 2
 
-------------------------------------------------------------------------
-
-# Phase 12 --- Deployment
+# Phase 12 - Deployment
 
 -   [x] Hosting
 -   [ ] Database Deployment (latest schema v12 pending)
@@ -630,18 +606,14 @@ As for the checklist here are the parts done (although i use a table seems that 
 -   [ ] Monitoring
 -   [ ] Automated Backups
 
-------------------------------------------------------------------------
-
 # Future Improvements
 
-## Version 2
+### Version 2
 
 -   [ ] Filter system
 -   [ ] Smart Recommendations
 -   [ ] Whiteboard
-------------------------------------------------------------------------
-
-## Notes
+### Notes
 
 Note for @Liminal2468 use tripple dash for horizonal rule in markdown next time.
 
