@@ -100,8 +100,10 @@ public sealed class ResourceFileStorage
         var valid = fileType.Kind switch
         {
             "pdf" => bytesRead >= 5 && header[..5].SequenceEqual("%PDF-"u8),
-            "png" => bytesRead >= 8 && header[..8].SequenceEqual([137, 80, 78, 71, 13, 10, 26, 10]),
-            "jpeg" => bytesRead >= 3 && header[..3].SequenceEqual([255, 216, 255]),
+            "png" => bytesRead >= 8
+                && header[0] == 137 && header[1] == 80 && header[2] == 78 && header[3] == 71
+                && header[4] == 13 && header[5] == 10 && header[6] == 26 && header[7] == 10,
+            "jpeg" => bytesRead >= 3 && header[0] == 255 && header[1] == 216 && header[2] == 255,
             "gif" => bytesRead >= 6 && (header[..6].SequenceEqual("GIF87a"u8) || header[..6].SequenceEqual("GIF89a"u8)),
             "webp" => bytesRead >= 12 && header[..4].SequenceEqual("RIFF"u8) && header[8..12].SequenceEqual("WEBP"u8),
             "zip" => bytesRead >= 4 && header[..2].SequenceEqual("PK"u8) && header[2] is 3 or 5 or 7 && header[3] is 4 or 6 or 8,

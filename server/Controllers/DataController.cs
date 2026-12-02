@@ -866,20 +866,20 @@ public sealed class DataController : ControllerBase
         var status = String(body, "status") ?? "active";
         if (!ResourceMetadataRules.IsAllowedResourceType(resourceType) || visibility.Length == 0 || status is not ("active" or "archived"))
             return BadRequest(Error("invalid_resource_metadata", "The resource type or visibility is invalid."));
-        var resourceId = await store.ScalarAsync("""
-            INSERT INTO resources
-                (owner_user_id, title, description, resource_type, resource_url, visibility, status, moderation_status)
-            VALUES (@user, @title, @description, @type, @url, @visibility, @status, 'pending');
-            SELECT LAST_INSERT_ID();
-            """, cancellationToken,
-            ("@user", current.User!.Id),
-            ("@title", title!.Trim()),
-            ("@description", description),
-            ("@type", resourceType),
-            ("@url", resourceUrl),
-            ("@visibility", visibility),
-            ("@status", status));
-        await store.ExecuteAsync("INSERT INTO resource_audits (resource_id, reviewer_user_id, audit_action, notes) VALUES (@resource, @reviewer, 'created', 'Resource submitted for moderation.')", cancellationToken, ("@resource", resourceId), ("@reviewer", current.User.Id));
+        var resourceId = await store.CreateResourceAsync(
+            current.User!.Id,
+            title!.Trim(),
+            description,
+            resourceType,
+            resourceUrl,
+            visibility,
+            status,
+            null,
+            null,
+            null,
+            null,
+            "Resource submitted for moderation.",
+            cancellationToken);
         return Ok(new { id = resourceId, status = "created", moderation = "pending" });
     }
 
@@ -912,29 +912,20 @@ public sealed class DataController : ControllerBase
         var storageKey = await resourceFiles.SaveAsync(request.File!, descriptor, cancellationToken);
         try
         {
-            var resourceId = await store.ScalarAsync("""
-                INSERT INTO resources
-                    (owner_user_id, title, description, resource_type, resource_url, visibility, status,
-                     moderation_status, file_storage_key, original_file_name, content_type, file_size_bytes)
-                VALUES (@user, @title, @description, @type, NULL, @visibility, @status,
-                        'pending', @storage_key, @file_name, @content_type, @file_size);
-                SELECT LAST_INSERT_ID();
-                """, cancellationToken,
-                ("@user", current.User!.Id),
-                ("@title", request.Title!.Trim()),
-                ("@description", request.Description),
-                ("@type", resourceType),
-                ("@visibility", visibility),
-                ("@status", resourceStatus),
-                ("@storage_key", storageKey),
-                ("@file_name", descriptor.OriginalFileName),
-                ("@content_type", descriptor.ContentType),
-                ("@file_size", request.File!.Length));
-            await store.ExecuteAsync(
-                "INSERT INTO resource_audits (resource_id, reviewer_user_id, audit_action, notes) VALUES (@resource, @reviewer, 'created', 'File resource submitted for moderation.')",
-                cancellationToken,
-                ("@resource", resourceId),
-                ("@reviewer", current.User.Id));
+            var resourceId = await store.CreateResourceAsync(
+                current.User!.Id,
+                request.Title!.Trim(),
+                request.Description,
+                resourceType,
+                null,
+                visibility,
+                resourceStatus,
+                storageKey,
+                descriptor.OriginalFileName,
+                descriptor.ContentType,
+                request.File!.Length,
+                "File resource submitted for moderation.",
+                cancellationToken);
             return Ok(new { id = resourceId, status = "created", moderation = "pending" });
         }
         catch (MySqlConnector.MySqlException exception)
@@ -1010,29 +1001,25 @@ public sealed class DataController : ControllerBase
     {
         var current = await CurrentUser(cancellationToken);
         if (current.Error is not null) return current.Error;
-        var rows = await store.QueryAsync("""
-            SELECT title, file_storage_key FROM resources WHERE id = @id AND owner_user_id = @user LIMIT 1
-            """, cancellationToken, ("@id", id), ("@user", current.User!.Id));
-        if (rows.Count == 0) return NotFound(Error("resource_not_found", "The resource was not found or is not owned by this account."));
         var expectedTitle = String(body, "confirmationName");
-        var actualTitle = Convert.ToString(rows[0]["title"]) ?? "";
-        if (!string.Equals(expectedTitle?.Trim(), actualTitle, StringComparison.Ordinal))
+        var removal = await store.RemoveResourceAsync(
+            id,
+            current.User!.Id,
+            current.User.Id,
+            expectedTitle,
+            "Owner removed the resource.",
+            cancellationToken);
+        if (removal.Status == ResourceRemovalStatus.NotFound)
+            return NotFound(Error("resource_not_found", "The resource was not found or is not owned by this account."));
+        if (removal.Status == ResourceRemovalStatus.ConfirmationMismatch)
             return Conflict(Error("resource_name_confirmation_required", "Type the exact resource name to confirm deletion."));
-        var storageKey = Convert.ToString(rows[0]["file_storage_key"]);
-        await store.ExecuteAsync("""
-            UPDATE resources
-            SET moderation_status = 'removed', status = 'archived',
-                file_storage_key = NULL, original_file_name = NULL, content_type = NULL, file_size_bytes = NULL
-            WHERE id = @id AND owner_user_id = @user
-            """, cancellationToken, ("@id", id), ("@user", current.User.Id));
-        await store.ExecuteAsync("INSERT INTO resource_audits (resource_id, reviewer_user_id, audit_action, notes) VALUES (@resource, @reviewer, 'removed', 'Owner removed the resource.')", cancellationToken, ("@resource", id), ("@reviewer", current.User.Id));
-        if (!string.IsNullOrWhiteSpace(storageKey))
+        if (!string.IsNullOrWhiteSpace(removal.StorageKey))
         {
             try
             {
-                resourceFiles.Delete(storageKey);
+                resourceFiles.Delete(removal.StorageKey);
             }
-            catch (IOException exception)
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 logger.LogError(exception, "Resource file cleanup failed for resource {ResourceId}", id);
                 return StatusCode(StatusCodes.Status503ServiceUnavailable, Error("resource_delete_cleanup_failed", "The resource was hidden but its file could not be removed from storage."));

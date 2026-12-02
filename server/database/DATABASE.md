@@ -115,3 +115,18 @@ normalizes email casing/whitespace, then restores the case-insensitive unique
 email index. It aborts rather than
 silently merging accounts with conflicting account states or privileged
 roles. Restart DBSERV only after verifying the migration completed.
+
+## Chat and resource feature migration
+
+The chat reactions, system announcements, text-free moderation/API metadata,
+resource lifecycle, and uploaded-file metadata require
+[`schema_v12_chat_resources.sql`](schema/schema_v12_chat_resources.sql) after
+the v11 chat migration. The runtime does not apply schema changes. Back up the
+`palsys` database and use a database migration administrator to apply v12; do
+not use the DBSERV application account. The migration has not been applied by
+this code change.
+
+Uploaded resource files are stored outside the public web root in
+`server/storage/resources` by default. Set `RESOURCE_STORAGE_PATH` to an
+appropriate private persistent directory when deploying the file upload
+feature.

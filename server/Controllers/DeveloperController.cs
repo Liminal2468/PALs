@@ -237,24 +237,20 @@ public sealed class DeveloperController : ControllerBase
             var owner = await CurrentPalsResourceOwnerAsync(cancellationToken);
             if (owner is null)
                 return Conflict(new { error = new { code = "resource_owner_unavailable", message = "The signed-in developer account is not linked to an active PALs administrator account." } });
-            var id = await dataStore.ScalarAsync("""
-                INSERT INTO resources
-                    (owner_user_id, title, description, resource_type, resource_url, visibility, status, moderation_status)
-                VALUES (@owner, @title, @description, @type, @url, @visibility, @status, 'pending');
-                SELECT LAST_INSERT_ID();
-                """, cancellationToken,
-                ("@owner", owner.Id),
-                ("@title", request.Title!.Trim()),
-                ("@description", request.Description),
-                ("@type", type),
-                ("@url", request.ResourceUrl),
-                ("@visibility", visibility),
-                ("@status", status));
-            await dataStore.ExecuteAsync(
-                "INSERT INTO resource_audits (resource_id, reviewer_user_id, audit_action, notes) VALUES (@resource, @reviewer, 'created', 'Developer submitted resource for moderation.')",
-                cancellationToken,
-                ("@resource", id),
-                ("@reviewer", owner.Id));
+            var id = await dataStore.CreateResourceAsync(
+                owner.Id,
+                request.Title!.Trim(),
+                request.Description,
+                type,
+                request.ResourceUrl,
+                visibility,
+                status,
+                null,
+                null,
+                null,
+                null,
+                "Developer submitted resource for moderation.",
+                cancellationToken);
             return StatusCode(StatusCodes.Status201Created, new { id, status = "created", moderation = "pending" });
         }
         catch (MySqlConnector.MySqlException exception)
@@ -296,29 +292,20 @@ public sealed class DeveloperController : ControllerBase
             var storageKey = await resourceFiles.SaveAsync(request.File!, descriptor, cancellationToken);
             try
             {
-                var id = await dataStore.ScalarAsync("""
-                    INSERT INTO resources
-                        (owner_user_id, title, description, resource_type, resource_url, visibility, status,
-                         moderation_status, file_storage_key, original_file_name, content_type, file_size_bytes)
-                    VALUES (@owner, @title, @description, @type, NULL, @visibility, @status,
-                            'pending', @storage_key, @file_name, @content_type, @file_size);
-                    SELECT LAST_INSERT_ID();
-                    """, cancellationToken,
-                    ("@owner", owner.Id),
-                    ("@title", request.Title!.Trim()),
-                    ("@description", request.Description),
-                    ("@type", type),
-                    ("@visibility", visibility),
-                    ("@status", status),
-                    ("@storage_key", storageKey),
-                    ("@file_name", descriptor.OriginalFileName),
-                    ("@content_type", descriptor.ContentType),
-                    ("@file_size", request.File!.Length));
-                await dataStore.ExecuteAsync(
-                    "INSERT INTO resource_audits (resource_id, reviewer_user_id, audit_action, notes) VALUES (@resource, @reviewer, 'created', 'Developer uploaded resource for moderation.')",
-                    cancellationToken,
-                    ("@resource", id),
-                    ("@reviewer", owner.Id));
+                var id = await dataStore.CreateResourceAsync(
+                    owner.Id,
+                    request.Title!.Trim(),
+                    request.Description,
+                    type,
+                    null,
+                    visibility,
+                    status,
+                    storageKey,
+                    descriptor.OriginalFileName,
+                    descriptor.ContentType,
+                    request.File!.Length,
+                    "Developer uploaded resource for moderation.",
+                    cancellationToken);
                 return StatusCode(StatusCodes.Status201Created, new { id, status = "created", moderation = "pending" });
             }
             catch (MySqlConnector.MySqlException exception)
@@ -363,6 +350,17 @@ public sealed class DeveloperController : ControllerBase
 
         try
         {
+            if (request.ResourceUrl is not null)
+            {
+                var existing = await dataStore.QueryAsync(
+                    "SELECT file_storage_key FROM resources WHERE id = @id LIMIT 1",
+                    cancellationToken,
+                    ("@id", id));
+                if (existing.Count == 0)
+                    return NotFound(new { error = new { code = "resource_not_found", message = "The resource was not found." } });
+                if (!string.IsNullOrWhiteSpace(Convert.ToString(existing[0]["file_storage_key"])))
+                    return BadRequest(new { error = new { code = "resource_source_immutable", message = "Uploaded files cannot be replaced with a link." } });
+            }
             var changed = await dataStore.ExecuteAsync("""
                 UPDATE resources
                 SET title = COALESCE(@title, title),
@@ -434,32 +432,21 @@ public sealed class DeveloperController : ControllerBase
         if (PrivilegedAuthorizationError() is { } authorizationError) return authorizationError;
         try
         {
-            var rows = await dataStore.QueryAsync(
-                "SELECT title, file_storage_key FROM resources WHERE id = @id LIMIT 1",
-                cancellationToken,
-                ("@id", id));
-            if (rows.Count == 0)
-                return NotFound(new { error = new { code = "resource_not_found", message = "The resource was not found." } });
-            var title = Convert.ToString(rows[0]["title"]) ?? "";
-            if (!string.Equals(request?.ConfirmationName?.Trim(), title, StringComparison.Ordinal))
-                return Conflict(new { error = new { code = "resource_name_confirmation_required", message = "Type the exact resource name to confirm deletion." } });
-            var storageKey = Convert.ToString(rows[0]["file_storage_key"]);
-            await dataStore.ExecuteAsync("""
-                UPDATE resources
-                SET moderation_status = 'removed', status = 'archived',
-                    file_storage_key = NULL, original_file_name = NULL, content_type = NULL, file_size_bytes = NULL
-                WHERE id = @id
-                """, cancellationToken, ("@id", id));
-            if (!CurrentIdentity(out var email, out _)) return AuthenticationRequired();
             var actor = await CurrentPalsResourceOwnerAsync(cancellationToken);
             if (actor is null)
                 return Conflict(new { error = new { code = "resource_actor_unavailable", message = "The signed-in developer is not linked to a PALs account." } });
-            await dataStore.ExecuteAsync(
-                "INSERT INTO resource_audits (resource_id, reviewer_user_id, audit_action, notes) VALUES (@resource, @reviewer, 'removed', 'Developer removed the resource.')",
-                cancellationToken,
-                ("@resource", id),
-                ("@reviewer", actor.Id));
-            if (!string.IsNullOrWhiteSpace(storageKey)) resourceFiles.Delete(storageKey);
+            var removal = await dataStore.RemoveResourceAsync(
+                id,
+                null,
+                actor.Id,
+                request?.ConfirmationName,
+                "Developer removed the resource.",
+                cancellationToken);
+            if (removal.Status == ResourceRemovalStatus.NotFound)
+                return NotFound(new { error = new { code = "resource_not_found", message = "The resource was not found." } });
+            if (removal.Status == ResourceRemovalStatus.ConfirmationMismatch)
+                return Conflict(new { error = new { code = "resource_name_confirmation_required", message = "Type the exact resource name to confirm deletion." } });
+            if (!string.IsNullOrWhiteSpace(removal.StorageKey)) resourceFiles.Delete(removal.StorageKey);
             return Ok(new { status = "deleted" });
         }
         catch (MySqlConnector.MySqlException exception)
@@ -470,7 +457,7 @@ public sealed class DeveloperController : ControllerBase
                 error = new { code = "resource_delete_unavailable", message = "The resource could not be deleted." },
             });
         }
-        catch (IOException exception)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             logger.LogError(exception, "Developer resource file cleanup failed for {ResourceId}", id);
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new

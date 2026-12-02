@@ -40,6 +40,8 @@ public sealed record ChatMessage(
     public IReadOnlyList<ChatMessageReaction> Reactions { get; init; } = [];
 }
 public sealed record ChatMessageReaction(string Reaction, int Count, bool ReactedByMe);
+public enum ResourceRemovalStatus { Removed, NotFound, ConfirmationMismatch }
+public sealed record ResourceRemovalResult(ResourceRemovalStatus Status, string? StorageKey);
 
 public enum ChatMessageWriteStatus
 {
@@ -742,12 +744,14 @@ public sealed class PalsDataStore
         QueryAsync("""
             SELECT lr.id, lr.tutee_user_id AS requester_user_id,
                    u.display_name AS requester_name, u.email AS requester_email,
-                   lr.subject_id, s.name AS subject, lr.topic_id, lr.current_proficiency,
+                   lr.subject_id, s.name AS subject, lr.topic_id, topic.name AS topic,
+                   lr.current_proficiency,
                    lr.requested_help, lr.preferred_format, lr.request_status,
                    lr.created_at, lr.updated_at
             FROM learning_requests lr
             JOIN users u ON u.id = lr.tutee_user_id
             JOIN subjects s ON s.id = lr.subject_id
+            LEFT JOIN topics topic ON topic.id = lr.topic_id
             ORDER BY lr.created_at DESC, lr.id DESC
             LIMIT 500
             """, cancellationToken);
@@ -1425,6 +1429,115 @@ public sealed class PalsDataStore
             ORDER BY r.created_at DESC, r.id DESC
             LIMIT 100
             """, cancellationToken);
+
+    public async Task<long> CreateResourceAsync(
+        long ownerUserId,
+        string title,
+        string? description,
+        string resourceType,
+        string? resourceUrl,
+        string visibility,
+        string status,
+        string? fileStorageKey,
+        string? originalFileName,
+        string? contentType,
+        long? fileSizeBytes,
+        string auditNote,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = new MySqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await ExecuteTransactionAsync(connection, transaction, """
+            INSERT INTO resources
+                (owner_user_id, title, description, resource_type, resource_url, visibility, status,
+                 moderation_status, file_storage_key, original_file_name, content_type, file_size_bytes)
+            VALUES (@owner, @title, @description, @type, @url, @visibility, @status,
+                    'pending', @storage_key, @file_name, @content_type, @file_size)
+            """, cancellationToken,
+            ("@owner", ownerUserId),
+            ("@title", title),
+            ("@description", description),
+            ("@type", resourceType),
+            ("@url", resourceUrl),
+            ("@visibility", visibility),
+            ("@status", status),
+            ("@storage_key", fileStorageKey),
+            ("@file_name", originalFileName),
+            ("@content_type", contentType),
+            ("@file_size", fileSizeBytes));
+        var resourceId = Convert.ToInt64(await ScalarTransactionAsync(
+            connection,
+            transaction,
+            "SELECT LAST_INSERT_ID()",
+            cancellationToken),
+            System.Globalization.CultureInfo.InvariantCulture);
+        await ExecuteTransactionAsync(connection, transaction, """
+            INSERT INTO resource_audits (resource_id, reviewer_user_id, audit_action, notes)
+            VALUES (@resource, @reviewer, 'created', @notes)
+            """, cancellationToken,
+            ("@resource", resourceId),
+            ("@reviewer", ownerUserId),
+            ("@notes", auditNote));
+        await transaction.CommitAsync(cancellationToken);
+        return resourceId;
+    }
+
+    public async Task<ResourceRemovalResult> RemoveResourceAsync(
+        long resourceId,
+        long? ownerUserId,
+        long actorUserId,
+        string? confirmationName,
+        string auditNote,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = new MySqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var rows = await QueryTransactionAsync(connection, transaction, """
+            SELECT title, file_storage_key, moderation_status
+            FROM resources
+            WHERE id = @id AND (@owner IS NULL OR owner_user_id = @owner)
+            FOR UPDATE
+            """, cancellationToken,
+            ("@id", resourceId),
+            ("@owner", ownerUserId));
+        if (rows.Count == 0)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return new(ResourceRemovalStatus.NotFound, null);
+        }
+
+        if (string.Equals(Convert.ToString(rows[0]["moderation_status"]), "removed", StringComparison.Ordinal))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return new(ResourceRemovalStatus.NotFound, null);
+        }
+
+        var title = Convert.ToString(rows[0]["title"]) ?? "";
+        if (!string.Equals(confirmationName?.Trim(), title, StringComparison.Ordinal))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return new(ResourceRemovalStatus.ConfirmationMismatch, null);
+        }
+
+        var storageKey = Convert.ToString(rows[0]["file_storage_key"]);
+        await ExecuteTransactionAsync(connection, transaction, """
+            UPDATE resources
+            SET moderation_status = 'removed', status = 'archived',
+                file_storage_key = NULL, original_file_name = NULL, content_type = NULL, file_size_bytes = NULL
+            WHERE id = @id
+            """, cancellationToken, ("@id", resourceId));
+        await ExecuteTransactionAsync(connection, transaction, """
+            INSERT INTO resource_audits (resource_id, reviewer_user_id, audit_action, notes)
+            VALUES (@resource, @reviewer, 'removed', @notes)
+            """, cancellationToken,
+            ("@resource", resourceId),
+            ("@reviewer", actorUserId),
+            ("@notes", auditNote));
+        await transaction.CommitAsync(cancellationToken);
+        return new(ResourceRemovalStatus.Removed, storageKey);
+    }
 
     private static async Task<Dictionary<string, List<DatabaseColumnMetadata>>> ReadDatabaseColumnsAsync(
         MySqlConnection connection,
