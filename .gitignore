@@ -12,15 +12,20 @@ node_modules/
 **/obj/
 mentos/bin/Debug/
 server/bin/
+server/publish/
+mentos/publish/
 
 # Local database signing keys and developer environment
 .env
 .keys/
-/server/config.yaml
-/mentos/config.yaml
-/mentos/publish/
+server/config.yaml
+mentos/config.yaml
 
 # misc
 ho/
 bindoc/testdoc
 storage/dataprotection/*
+bindoc/build/*
+bindoc/schema/*
+bindoc/pdf/*
+bindoc/maindoc/notes/*
