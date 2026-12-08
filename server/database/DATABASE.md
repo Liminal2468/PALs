@@ -57,36 +57,38 @@ ALTER USER 'dbpals'@'127.0.0.1'
   IDENTIFIED BY 'REPLACE_WITH_A_NEW_UNIQUE_STRONG_PASSWORD';
 ```
 
-After changing it in MariaDB, update `DB_PASSWORD` in `server/.env` to the
-same value and restart DBSERV. Treat the `.env` file as a secret: keep it out
-of source control and preserve restrictive permissions when editing or
-deploying it.
+After changing it in MariaDB, update `DB_PASSWORD` in
+`server/database/.env` to the same value and restart the Node API so its
+connection pool uses the new password. Treat the `.env` file as a secret:
+setup creates it with owner-only permissions; keep it out of source control
+and preserve restrictive permissions when editing or deploying it.
 
-## Configure DBSERV
+## Configure the database API
 
-The active server has one non-secret configuration file. From `server/`, create
-the local files:
+Run the server setup once from `server/database`:
 
 ```bash
-cp config.example.yaml config.yaml
-cp .example.env .env
+./setup.sh
 ```
 
-Edit `config.yaml` for the MariaDB connection and table allowlist:
+This creates `server/database/.env` from `.env.example` if it does not already
+exist. Set the MariaDB connection values there:
 
-```yaml
-DB_HOST: 127.0.0.1
-DB_PORT: 3306
-DB_USER: dbpals
-DB_NAME: palsysdb
+```dotenv
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_USER=dbpals
+DB_PASSWORD="REPLACE_WITH_THE_SAME_SECRET_SET_FOR_DBPALS"
+DB_NAME=palsysdb
+DB_ALLOWED_TABLES=your_table_names
 ```
 
-Set `DB_PASSWORD`, `HOST_SHARED_KEY`, and `SHARED_SECRET` in `.env`.
-`DB_PASSWORD` and the shared authentication secrets are deliberately ignored
-in YAML. The API rejects resources not listed in `DB_ALLOWED_TABLES`.
-
-> [!NOTE]
-> The tables in `DB_ALLOWED_TABLES` are preset tables that are aligned with the current schema version. Use comma's to add more tables.
+Replace the `DB_PASSWORD` placeholder with the password configured in
+MariaDB. Replace `your_table_names` with a comma-separated allowlist of
+existing table names, for example `students,groups` only if those tables
+exist in the schema.
+The API rejects resources not listed here. Keep the password quoted if it
+contains characters that dotenv might interpret as syntax.
 
 Before starting the API, verify the account can connect over TCP; `-p` prompts
 for the password without placing it in the command:
@@ -95,38 +97,13 @@ for the password without placing it in the command:
 mariadb --host=127.0.0.1 --port=3306 --user=dbpals --password palsysdb
 ```
 
-Then start DBSERV from the `server/` directory:
+Then start the API from the `server/` directory:
 
 ```bash
-./run
+npm start
 ```
 
-The .NET DBSERV host reads non-secret settings from `server/config.yaml` and
-reads `DB_PASSWORD`, `HOST_SHARED_KEY`, and `SHARED_SECRET` from `server/.env`
-or the process environment. Mentos reads the matching `HOST_SHARED_KEY` from
-`mentos/.env`.
-
-## Restore unique PALs email accounts
-
-After applying all earlier schema migrations, stop DBSERV, take a database
-backup, and run `schema_v10_unique_user_emails.sql` with a MariaDB
-administrator. The migration consolidates duplicate user references and
-normalizes email casing/whitespace, then restores the case-insensitive unique
-email index. It aborts rather than
-silently merging accounts with conflicting account states or privileged
-roles. Restart DBSERV only after verifying the migration completed.
-
-## Chat and resource feature migration
-
-The chat reactions, system announcements, text-free moderation/API metadata,
-resource lifecycle, and uploaded-file metadata require
-[`schema_v12_chat_resources.sql`](schema/schema_v12_chat_resources.sql) after
-the v11 chat migration. The runtime does not apply schema changes. Back up the
-`palsys` database and use a database migration administrator to apply v12; do
-not use the DBSERV application account. The migration has not been applied by
-this code change.
-
-Uploaded resource files are stored outside the public web root in
-`server/storage/resources` by default. Set `RESOURCE_STORAGE_PATH` to an
-appropriate private persistent directory when deploying the file upload
-feature.
+The Node database service reads `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`,
+`DB_NAME`, and `DB_ALLOWED_TABLES` from `server/database/.env`. This is the
+MariaDB credential for the database service; the Mentos host authenticates to
+the service separately with its short-lived JWT and signing key.

@@ -6,18 +6,14 @@
 >
 > ApMain contains the REST API's of Mentos<sup>[1](mentos-whatis.md)</sup> that allows user level operation such as logging-in, tracking, ticketing, security and etc.
 >
-> It connects to [KeiNeokami](mailto:unknown.bit.609@gmail.com)'s tailnet, as a means of Transport Layer Security so that only the `HOST` and `DBSERV` are the ones communicating.
+> It connects to [KeiNeokami](mailto:unknown.bit.609@gmail.com)'s tailnet, as a means of Transport Layer Security so that only the `HOST` and `DBSERV` are the ones communicating, without any worries to a [MITMATK](https://www.fortinet.com/resources/cyberglossary/man-in-the-middle-attack)'s 
 
 # Getting started
 
-> [!IMPORTANT]
-> The following uses the old version of DBSERV. 
+## Prerequisites 
+> NOTE: Please inform [KeiNeokami](mailto:unknown.bit.609@gmail.com) as he's the one hosting the tailnet as of the moment. <sub>(ps.s. Or you can *steal* and use his laptop either way works anyway)</sub>
 
-> NOTE: Please inform [KeiNeokami](mailto:unknown.bit.609@gmail.com) as he's the one hosting the tailnet as of the moment. 
-
-
-
-## Installation
+Installation
 
 ### Windows
 

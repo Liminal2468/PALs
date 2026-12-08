@@ -29,3 +29,5 @@ bindoc/build/*
 bindoc/schema/*
 bindoc/pdf/*
 bindoc/maindoc/notes/*
+bindoc/maindoc/flows/*
+!bindoc/maindoc/notes/5.4benchmark.md

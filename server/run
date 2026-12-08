@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-set -Eeuo pipefail
-
-server_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-cd "$server_root"
-exec dotnet run --project Palsys.Server.csproj -- "$@"
+set -e
+cd "$(dirname "$0")"
+exec ./src/run "$@"

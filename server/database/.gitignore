@@ -1,3 +1,4 @@
+.env
 keys/generated/*
 keys/trusted/*
 !keys/generated/.gitkeep
