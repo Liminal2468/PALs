@@ -1,0 +1,115 @@
+<div class="topbar">
+    <div>
+        <div class="topbar-title">Chat & support</div>
+        <div class="topbar-sub">Review chat activity, post announcements, and help students with private tickets</div>
+    </div>
+    <div class="topbar-actions">
+        <button class="btn-ghost" type="button" data-chat-refresh>Refresh</button>
+    </div>
+</div>
+
+<div class="sub-content telemetry-page" data-developer-chat>
+    <div class="chat-moderation-tabs" role="tablist" aria-label="Chat moderation views">
+        <button type="button" role="tab" id="chatTabLogs" aria-controls="chatPanelLogs" aria-selected="true" data-chat-tab="logs">Logs</button>
+        <button type="button" role="tab" id="chatTabCalls" aria-controls="chatPanelCalls" aria-selected="false" data-chat-tab="calls">Recent chat API calls</button>
+        <button type="button" role="tab" id="chatTabViolations" aria-controls="chatPanelViolations" aria-selected="false" data-chat-tab="violations">Violations</button>
+        <button type="button" role="tab" id="chatTabAnnouncements" aria-controls="chatPanelAnnouncements" aria-selected="false" data-chat-tab="announcements">Announcements & support</button>
+    </div>
+
+    <section class="home-section chat-moderation-panel" id="chatPanelLogs" role="tabpanel" aria-labelledby="chatTabLogs" data-chat-panel="logs">
+        <div class="section-header"><div><h2 class="section-title">Message logs</h2><p class="topbar-sub">Message text is intentionally excluded. Retention: 90 days.</p></div></div>
+        <div class="telemetry-table-wrap">
+            <table class="telemetry-table">
+                <caption class="sr-only">Message metadata without message text</caption>
+                <thead><tr><th>Message</th><th>Conversation</th><th>Sender</th><th>Role</th><th>Moderation</th><th>Sent</th></tr></thead>
+                <tbody data-chat-rows="logs"><tr><td colspan="6">Loading logs…</td></tr></tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="home-section chat-moderation-panel" id="chatPanelCalls" role="tabpanel" aria-labelledby="chatTabCalls" data-chat-panel="calls" hidden>
+        <div class="section-header"><div><h2 class="section-title">Recent chat API calls</h2><p class="topbar-sub">GET and POST activity, response status, duration, and rate-limit hits.</p></div></div>
+        <div class="telemetry-table-wrap">
+            <table class="telemetry-table">
+                <caption class="sr-only">Recent chat API requests</caption>
+                <thead><tr><th>Time</th><th>Account</th><th>Method</th><th>Route</th><th>Response</th><th>Rate limited</th><th>Duration</th></tr></thead>
+                <tbody data-chat-rows="calls"><tr><td colspan="7">Loading API calls…</td></tr></tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="home-section chat-moderation-panel" id="chatPanelViolations" role="tabpanel" aria-labelledby="chatTabViolations" data-chat-panel="violations" hidden>
+        <div class="section-header"><div><h2 class="section-title">Moderation violations</h2><p class="topbar-sub">Blocked message events with user, conversation, counterpart, trigger, and time. Text is never included.</p></div></div>
+        <div class="telemetry-table-wrap">
+            <table class="telemetry-table">
+                <caption class="sr-only">Chat moderation violations</caption>
+                <thead><tr><th>User</th><th>Role</th><th>Conversation</th><th>Counterpart</th><th>Trigger</th><th>Time</th></tr></thead>
+                <tbody data-chat-rows="violations"><tr><td colspan="6">Loading violations…</td></tr></tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="home-section chat-moderation-panel" id="chatPanelAnnouncements" role="tabpanel" aria-labelledby="chatTabAnnouncements" data-chat-panel="announcements" hidden>
+        <div class="section-header"><div><h2 class="section-title">PALs conversations</h2><p class="topbar-sub">Announcements are shared with learners. Student tickets are private conversations with PALs staff.</p></div></div>
+        <div class="support-chat-workspace" data-support-workspace>
+            <aside class="support-chat-sidebar" aria-label="PALs channels and student tickets">
+                <div class="support-chat-workspace-name"><span class="support-chat-workspace-mark">P</span><span>PALs workspace</span></div>
+                <div class="support-chat-sidebar-heading">CHANNELS</div>
+                <button class="support-chat-channel" type="button" data-support-workspace-view="announcements" aria-pressed="true"><span aria-hidden="true">#</span> announcements</button>
+                <button class="support-chat-channel" type="button" data-support-workspace-view="tickets" aria-pressed="false"><span aria-hidden="true">▰</span> student-support <span class="support-ticket-count" data-support-ticket-count>0</span></button>
+                <div class="support-ticket-list admin-support-ticket-list" data-admin-support-ticket-list hidden>
+                    <p class="support-chat-empty">Loading student tickets…</p>
+                </div>
+            </aside>
+            <div class="support-chat-main">
+                <section class="support-announcements-view" data-announcements-view>
+                    <header class="support-chat-channel-header">
+                        <div><p class="support-chat-overline">PUBLIC CHANNEL</p><h3><span aria-hidden="true">#</span> announcements</h3></div>
+                        <p>Updates for PALs learners</p>
+                    </header>
+                    <div class="announcement-feed" data-chat-rows="announcements" role="log" aria-live="polite" aria-relevant="additions text">
+                        <p class="support-chat-empty">Loading announcements…</p>
+                    </div>
+                    <form class="announcement-form support-chat-composer" data-announcement-form>
+                        <div class="announcement-composer-fields">
+                            <label>Announcement title<input name="title" maxlength="160" required></label>
+                            <label>Audience
+                                <select name="audienceRole">
+                                    <option value="all_learners">All learners</option>
+                                    <option value="student">Students</option>
+                                    <option value="tutor">Tutors</option>
+                                    <option value="tutee">Tutees</option>
+                                </select>
+                            </label>
+                        </div>
+                        <label class="sr-only" for="announcementMessage">Announcement message</label>
+                        <textarea id="announcementMessage" name="message" rows="3" maxlength="4000" placeholder="Share an update with learners…" required></textarea>
+                        <div class="support-chat-composer-actions"><span>Visible to the selected audience · Markdown supported, HTML disabled</span><button class="btn-primary" type="submit" data-announcement-submit>Publish</button></div>
+                        <p class="form-status" data-announcement-status role="status" aria-live="polite"></p>
+                    </form>
+                </section>
+                <section class="support-inbox-view" data-support-inbox hidden>
+                    <div class="support-ticket-empty" data-admin-ticket-empty>
+                        <span class="support-empty-mark" aria-hidden="true">▰</span>
+                        <h3>Select a student ticket</h3>
+                        <p>Private support conversations will appear here.</p>
+                    </div>
+                    <div class="support-ticket-thread" data-admin-ticket-thread hidden>
+                        <header class="support-chat-channel-header">
+                            <div><p class="support-chat-overline">PRIVATE STUDENT TICKET</p><h3 data-admin-ticket-subject></h3><p data-admin-ticket-meta></p></div>
+                            <span class="support-ticket-status" data-admin-ticket-status></span>
+                        </header>
+                        <div class="support-chat-messages admin-support-chat-messages" data-admin-ticket-messages role="log" aria-live="polite" aria-relevant="additions text"></div>
+                        <form class="support-chat-composer admin-support-chat-composer" data-admin-ticket-reply>
+                            <label class="sr-only" for="adminTicketReply">Reply to student ticket</label>
+                            <textarea id="adminTicketReply" name="message" rows="3" maxlength="4000" placeholder="Reply to this student…" required></textarea>
+                            <div class="support-chat-composer-actions"><span>Private to this ticket · Markdown supported, HTML disabled</span><button class="btn-primary" type="submit" data-admin-ticket-send>Reply</button></div>
+                            <p class="form-status" data-admin-ticket-reply-status role="status" aria-live="polite"></p>
+                        </form>
+                    </div>
+                </section>
+            </div>
+        </div>
+    </section>
+    <p class="form-status form-status-error" data-chat-error role="alert" hidden></p>
+</div>

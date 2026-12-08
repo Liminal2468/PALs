@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+readonly SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+readonly SERVER_DIR="$(dirname -- "$SCRIPT_DIR")"
+
+usage() {
+    cat <<'USAGE'
+Usage:
+  server/src/register dev EMAIL
+  server/src/register list
+
+`dev` creates a developer Identity account and prompts for its password without echoing it.
+Existing Identity accounts are not overwritten.
+`list` shows privileged Identity email addresses and whether a password is assigned.
+USAGE
+}
+
+fail() {
+    printf 'register: %s\n' "$1" >&2
+    exit 2
+}
+
+case "${1:-}" in
+    dev)
+        (($# == 2)) || { usage >&2; exit 2; }
+        [[ "$2" == *@* ]] || fail "provide a valid email address"
+        exec "$SERVER_DIR/run" --register-dev "$2"
+        ;;
+    list)
+        (($# == 1)) || { usage >&2; exit 2; }
+        exec "$SERVER_DIR/run" --cli register-list
+        ;;
+    -h|--help)
+        usage
+        ;;
+    *)
+        usage >&2
+        exit 2
+        ;;
+esac

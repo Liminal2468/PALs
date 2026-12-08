@@ -1,4 +1,59 @@
- <!-- Top bar -->
-        <div class="topbar">
-            <div class="topbar-title">Peer-Assisted Learning System</div>
+<div class="topbar">
+    <div>
+        <div class="topbar-title">Settings</div>
+        <div class="topbar-sub">Manage appearance, learning updates, and your data</div>
+    </div>
+</div>
+
+<div class="sub-content">
+    <form class="settings-layout" data-settings-form>
+        <section class="panel settings-panel" aria-labelledby="appearanceTitle">
+            <div class="panel-heading">
+                <div><h2 id="appearanceTitle">Appearance</h2><p>Choose a display theme for this browser.</p></div>
+            </div>
+            <label class="settings-field" for="settingsTheme">Color theme
+                <select id="settingsTheme" name="theme">
+                    <option value="system">Use device setting</option>
+                    <option value="light">Light</option>
+                    <option value="dark">Dark</option>
+                </select>
+            </label>
+            <p class="settings-help">You can also switch between light and dark mode from the sidebar.</p>
+        </section>
+
+        <section class="panel settings-panel" aria-labelledby="updatesTitle">
+            <div class="panel-heading">
+                <div><h2 id="updatesTitle">Learning updates</h2><p>Save your preferences for future PALs notifications.</p></div>
+            </div>
+            <label class="settings-option">
+                <span><strong>Session reminders</strong><small>Remind me about upcoming peer-learning sessions.</small></span>
+                <input type="checkbox" name="sessionReminders">
+            </label>
+            <label class="settings-option">
+                <span><strong>Weekly learning summary</strong><small>Send me a weekly recap of my learning activity.</small></span>
+                <input type="checkbox" name="weeklySummary">
+            </label>
+            <p class="settings-help">Notifications are not connected yet. These choices are stored locally and will not send messages.</p>
+        </section>
+
+        <section class="panel settings-panel" aria-labelledby="privacyTitle">
+            <h2 id="privacyTitle">Your data</h2>
+            <p class="settings-help">This demo keeps your preferences and activity in this browser only. They are not synced to a school account or shared with other students.</p>
+            <button class="btn-ghost" type="button" data-navigate="pages/user.html">Manage profile</button>
+        </section>
+
+        <section class="panel settings-panel" aria-labelledby="shortcutsTitle">
+            <h2 id="shortcutsTitle">Quick links</h2>
+            <p class="settings-help">Manage your learning sessions or review your activity.</p>
+            <div class="settings-links">
+                <button class="btn-ghost" type="button" data-navigate="pages/sessions.html">My sessions</button>
+                <button class="btn-ghost" type="button" data-navigate="pages/analytics.html">View analytics</button>
+            </div>
+        </section>
+
+        <div class="settings-actions">
+            <p class="form-status" data-settings-status role="status" aria-live="polite"></p>
+            <button class="btn-primary" type="submit">Save preferences</button>
         </div>
+    </form>
+</div>

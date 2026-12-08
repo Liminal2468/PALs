@@ -62,19 +62,21 @@ does not satisfy the symbol requirement.
 
 ## Matching implementation and query
 
-The default is **#1 Weighted multi-criteria scoring**. Its transparent prototype baseline is:
+The default is **Weighted discovery**. It keeps all otherwise-eligible open
+requests and ranks the strongest weighted matches first; lower-scoring
+requests remain available to explore. Its transparent scoring baseline is:
 
 - Require an exact subject match, an active tutee request, and an active tutor. Group-only requests and tutors marked `rejected` are excluded.
-- When a tutee proficiency baseline exists, only tutors with a higher subject proficiency are candidates. The proficiency-gap score is 100 for a one-level gap, 75 for two levels, 50 for three, and 25 for four.
+- The proficiency-gap score is 100 for a one-level gap, 75 for two levels, 50 for three, and 25 for four; equal or lower tutor proficiency is scored but does not remove an otherwise eligible request.
 - Score available profile criteria with proficiency gap at 70%, same strand at 20%, and tutor grade at least the learner's at 10%. If a profile criterion is missing, omit it and renormalize over the remaining criteria.
 - Recommendation reads do not persist data. `POST /api/v1/connect` revalidates the selected open request and match, then records the recommendation, score, pending session, both participants, and their link in one transaction.
 - A request creator may withdraw a pending request; only the invited peer may confirm or decline it. Confirmation marks the learning request as matched. Declining leaves it open for other eligible tutors. Cancelling a confirmed session reopens the learning request.
 
-Algorithm **#2 ZPD-gap matching** is the only selected alternative. It requires a tutee proficiency baseline and ranks by the same one-level-optimal gap scale; if the baseline is missing or the tutor is not above it, that pair is not returned. Algorithms #3–#6 remain design references and are not selectable.
+The developer System page also offers **Weighted multi-criteria (higher proficiency only)**, which preserves the older filter requiring tutors to be above the learner; **ZPD-gap matching**, which requires a baseline and a higher tutor proficiency; and **No algorithm**, which returns eligible verified-subject matches without proficiency filtering or ranking.
 
 The logical candidate query joins open `learning_requests` to `subjects`, active tutee and tutor accounts, `tutor_subjects`, tutor-role assignments, and both `student_profiles`. Parameters are `@user_id`, `@is_tutor`, and optional `@request_id`. For a tutor, the query returns their matching tutee requests; for a student/tutee, it returns tutors for their requests. Both paths use the same scorer and sort by score descending, then candidate name.
 
-The browser-facing routes are `GET /api/v1/connect/recommendations` and `POST /api/v1/connect`; Mentos proxies them to the host-only DBSERV matching routes. The legacy `/api/v1/rec-peer-tutor` and `/api/v1/rec-peer-tutee` routes are aliases for recommendations. The developer System page can switch between #1 and #2. The selected algorithm is process-local and resets to #1 when DBSERV restarts.
+The browser-facing routes are `GET /api/v1/connect/recommendations` and `POST /api/v1/connect`; Mentos proxies them to the host-only DBSERV matching routes. The legacy `/api/v1/rec-peer-tutor` and `/api/v1/rec-peer-tutee` routes are aliases for recommendations. The developer System page can switch between the four available options. The selected algorithm is process-local and resets to weighted discovery when DBSERV restarts.
 
 > [!NOTE]
 > The populated dashboard, profile, tutor/tutee matching, session, feedback, resources, and analytics views use authenticated APIs. Recent PALs UI changes add grouped navigation, logout, a theme selector, analytics-consent controls, and requestor visibility for their own learning requests. These latest UI changes are local and have not been deployed. A browser/database end-to-end verification is still outstanding.
@@ -225,19 +227,21 @@ does not satisfy the symbol requirement.
 
 ## Matching implementation and query
 
-The default is **#1 Weighted multi-criteria scoring**. Its transparent prototype baseline is:
+The default is **Weighted discovery**. It keeps all otherwise-eligible open
+requests and ranks the strongest weighted matches first; lower-scoring
+requests remain available to explore. Its transparent scoring baseline is:
 
 - Require an exact subject match, an active tutee request, and an active tutor. Group-only requests and tutors marked `rejected` are excluded.
-- When a tutee proficiency baseline exists, only tutors with a higher subject proficiency are candidates. The proficiency-gap score is 100 for a one-level gap, 75 for two levels, 50 for three, and 25 for four.
+- The proficiency-gap score is 100 for a one-level gap, 75 for two levels, 50 for three, and 25 for four; equal or lower tutor proficiency is scored but does not remove an otherwise eligible request.
 - Score available profile criteria with proficiency gap at 70%, same strand at 20%, and tutor grade at least the learner's at 10%. If a profile criterion is missing, omit it and renormalize over the remaining criteria.
 - Recommendation reads do not persist data. `POST /api/v1/connect` revalidates the selected open request and match, then records the recommendation, score, pending session, both participants, and their link in one transaction.
 - A request creator may withdraw a pending request; only the invited peer may confirm or decline it. Confirmation marks the learning request as matched. Declining leaves it open for other eligible tutors. Cancelling a confirmed session reopens the learning request.
 
-Algorithm **#2 ZPD-gap matching** is the only selected alternative. It requires a tutee proficiency baseline and ranks by the same one-level-optimal gap scale; if the baseline is missing or the tutor is not above it, that pair is not returned. Algorithms #3–#6 remain design references and are not selectable.
+The developer System page also offers **Weighted multi-criteria (higher proficiency only)**, which preserves the older filter requiring tutors to be above the learner; **ZPD-gap matching**, which requires a baseline and a higher tutor proficiency; and **No algorithm**, which returns eligible verified-subject matches without proficiency filtering or ranking.
 
 The logical candidate query joins open `learning_requests` to `subjects`, active tutee and tutor accounts, `tutor_subjects`, tutor-role assignments, and both `student_profiles`. Parameters are `@user_id`, `@is_tutor`, and optional `@request_id`. For a tutor, the query returns their matching tutee requests; for a student/tutee, it returns tutors for their requests. Both paths use the same scorer and sort by score descending, then candidate name.
 
-The browser-facing routes are `GET /api/v1/connect/recommendations` and `POST /api/v1/connect`; Mentos proxies them to the host-only DBSERV matching routes. The legacy `/api/v1/rec-peer-tutor` and `/api/v1/rec-peer-tutee` routes are aliases for recommendations. The developer System page can switch between #1 and #2. The selected algorithm is process-local and resets to #1 when DBSERV restarts.
+The browser-facing routes are `GET /api/v1/connect/recommendations` and `POST /api/v1/connect`; Mentos proxies them to the host-only DBSERV matching routes. The legacy `/api/v1/rec-peer-tutor` and `/api/v1/rec-peer-tutee` routes are aliases for recommendations. The developer System page can switch between the four available options. The selected algorithm is process-local and resets to weighted discovery when DBSERV restarts.
 
 > [!NOTE]
 > The populated dashboard, profile, tutor/tutee matching, session, feedback, resources, and analytics views use authenticated APIs. Recent PALs UI changes add grouped navigation, logout, a theme selector, analytics-consent controls, and requestor visibility for their own learning requests. These latest UI changes are local and have not been deployed. A browser/database end-to-end verification is still outstanding.
@@ -551,14 +555,14 @@ As for the checklist here are the parts done (although i use a table seems that 
 
 ### Reporting
 
--   [ ] User reports
--   [ ] Admin review
--   [ ] Suspension system
+-   [x] User reports — DBSERV schema/API and Mentos chat/profile entry points are deployed; authenticated integration testing remains pending
+-   [x] Admin review — Reports APIs and developer UI are deployed; authenticated review testing remains pending
+-   [x] Suspension system — suspend/reinstate API is deployed; authenticated action testing remains pending
 
 # Phase 9 - Terms & Policies
 
 -   [x] Terms & Conditions
--   [ ] Privacy Policy
+-   [x] Privacy Policy
 -   [x] Consent Form
 -   [x] Analytics Disclosure
 -   [ ] Academic Use Policy
@@ -581,8 +585,8 @@ As for the checklist here are the parts done (although i use a table seems that 
 ### Functional
 
 -   [x] Unit Testing
--   [ ] Integration Testing
--   [ ] API Testing
+-   [ ] Integration Testing — schedule after the test database has schemas v12-v13 and the feature build is deployed
+-   [ ] API Testing — schedule in the same test environment before production deployment
 
 ### Quality
 
@@ -600,7 +604,7 @@ As for the checklist here are the parts done (although i use a table seems that 
 # Phase 12 - Deployment
 
 -   [x] Hosting
--   [ ] Database Deployment (latest schema v12 pending)
+-   [x] Database Deployment (database is deployed on apmain; schemas v12-v13 were applied on 2026-12-02 after backup)
 -   [x] Domain
 -   [x] SSL
 -   [ ] Monitoring

@@ -1,5 +1,14 @@
 # PALs Research Notes
 
+## 2026 .NET migration status
+
+The active runtime is being migrated from the archived Node/Python line to two
+separate ASP.NET Core .NET 10 applications: MENTOS HOST and DBSERV. The public
+route structures and research scope remain unchanged. The preserved frontend
+currently contains demonstration cards and browser-local state; those values
+must not be treated as real student records. The `mentos/webend` boundary is
+the planned integration point for authenticated, consent-aware API data.
+
 ## Source and status
 
 - Source: [Group2-Hunter_PR1_Chapter1-2_ProposalDefendedRevised.pdf](../../pdf/Group2-Hunter_PR1_Chapter1-2_ProposalDefendedRevised.pdf)
@@ -98,6 +107,14 @@ These are the proposal's synthesis of cited works, not independently revalidated
 - Integration with the STI College Cubao eLMS for materials, resources, subjects, lessons, and courses.
 - Only STI College Cubao eLMS school accounts are intended to be accepted for user validation. The blueprint gives `@cubao.sti.edu.ph` as the account domain.
 - The study is limited to STI College Cubao SHS students in both academic and technical-professional strands.
+
+### Peer roles and mode access
+
+- The proposal describes peer-assisted learning as bidirectional: tutors benefit from learning by teaching, while tutees receive personalized explanations (source PDF, Chapter 1, PDF p. 3). Tutor and tutee are roles within a particular learning exchange, not mutually exclusive kinds of student accounts. One PALs student may seek help in one subject and support a peer in another.
+- **Student mode / Find Tutors:** manage one's own learning requests and find verified peers who can help.
+- **Tutor mode / Find Tutees:** browse open requests that match the student's verified tutor subjects and offer peer support.
+- These are two perspectives on the same peer-learning system; having both panels does not mean every account is automatically authorized to browse every request.
+- **Why ordinary accounts currently cannot browse requests:** the request API requires the active session to be in tutor mode and the account to have at least one verified tutor subject. The mode switch is currently limited to approved validators with active student access, a tutor role, and verified tutor subjects. Profile-selected tutor roles or general subject interests alone are not verified tutor assignments. This is a temporary validation/access policy in the implementation, not a restriction in the research model. General student access needs a normal tutor-enrollment and subject-verification path before the validator-only mode-switch policy can be safely broadened.
 
 ### Blueprint flow and interface ideas
 

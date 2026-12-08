@@ -57,38 +57,36 @@ ALTER USER 'dbpals'@'127.0.0.1'
   IDENTIFIED BY 'REPLACE_WITH_A_NEW_UNIQUE_STRONG_PASSWORD';
 ```
 
-After changing it in MariaDB, update `DB_PASSWORD` in
-`server/database/.env` to the same value and restart the Node API so its
-connection pool uses the new password. Treat the `.env` file as a secret:
-setup creates it with owner-only permissions; keep it out of source control
-and preserve restrictive permissions when editing or deploying it.
+After changing it in MariaDB, update `DB_PASSWORD` in `server/.env` to the
+same value and restart DBSERV. Treat the `.env` file as a secret: keep it out
+of source control and preserve restrictive permissions when editing or
+deploying it.
 
-## Configure the database API
+## Configure DBSERV
 
-Run the server setup once from `server/database`:
+The active server has one non-secret configuration file. From `server/`, create
+the local files:
 
 ```bash
-./setup.sh
+cp config.example.yaml config.yaml
+cp .example.env .env
 ```
 
-This creates `server/database/.env` from `.env.example` if it does not already
-exist. Set the MariaDB connection values there:
+Edit `config.yaml` for the MariaDB connection and table allowlist:
 
-```dotenv
-DB_HOST=127.0.0.1
-DB_PORT=3306
-DB_USER=dbpals
-DB_PASSWORD="REPLACE_WITH_THE_SAME_SECRET_SET_FOR_DBPALS"
-DB_NAME=palsysdb
-DB_ALLOWED_TABLES=your_table_names
+```yaml
+DB_HOST: 127.0.0.1
+DB_PORT: 3306
+DB_USER: dbpals
+DB_NAME: palsysdb
 ```
 
-Replace the `DB_PASSWORD` placeholder with the password configured in
-MariaDB. Replace `your_table_names` with a comma-separated allowlist of
-existing table names, for example `students,groups` only if those tables
-exist in the schema.
-The API rejects resources not listed here. Keep the password quoted if it
-contains characters that dotenv might interpret as syntax.
+Set `DB_PASSWORD`, `HOST_SHARED_KEY`, and `SHARED_SECRET` in `.env`.
+`DB_PASSWORD` and the shared authentication secrets are deliberately ignored
+in YAML. The API rejects resources not listed in `DB_ALLOWED_TABLES`.
+
+> [!NOTE]
+> The tables in `DB_ALLOWED_TABLES` are preset tables that are aligned with the current schema version. Use comma's to add more tables.
 
 Before starting the API, verify the account can connect over TCP; `-p` prompts
 for the password without placing it in the command:
@@ -97,13 +95,64 @@ for the password without placing it in the command:
 mariadb --host=127.0.0.1 --port=3306 --user=dbpals --password palsysdb
 ```
 
-Then start the API from the `server/` directory:
+Then start DBSERV from the `server/` directory:
 
 ```bash
-npm start
+./run
 ```
 
-The Node database service reads `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`,
-`DB_NAME`, and `DB_ALLOWED_TABLES` from `server/database/.env`. This is the
-MariaDB credential for the database service; the Mentos host authenticates to
-the service separately with its short-lived JWT and signing key.
+The .NET DBSERV host reads non-secret settings from `server/config.yaml` and
+reads `DB_PASSWORD`, `HOST_SHARED_KEY`, and `SHARED_SECRET` from `server/.env`
+or the process environment. Mentos reads the matching `HOST_SHARED_KEY` from
+`mentos/.env`.
+
+## Restore unique PALs email accounts
+
+After applying all earlier schema migrations, stop DBSERV, take a database
+backup, and run `schema_v10_unique_user_emails.sql` with a MariaDB
+administrator. The migration consolidates duplicate user references and
+normalizes email casing/whitespace, then restores the case-insensitive unique
+email index. It aborts rather than
+silently merging accounts with conflicting account states or privileged
+roles. Restart DBSERV only after verifying the migration completed.
+
+## Chat and resource feature migration
+
+The chat reactions, system announcements, text-free moderation/API metadata,
+resource lifecycle, and uploaded-file metadata require
+[`schema_v12_chat_resources.sql`](schema/schema_v12_chat_resources.sql) after
+the v11 chat migration. The runtime does not apply schema changes. Back up the
+`palsys` database and use a database migration administrator to apply v12; do
+not use the DBSERV application account. On apmain, v12 was applied on
+2026-12-02 after a database backup.
+
+Uploaded resource files are stored outside the public web root in
+`server/storage/resources` by default. Set `RESOURCE_STORAGE_PATH` to an
+appropriate private persistent directory when deploying the file upload
+feature. On apmain, `RESOURCE_STORAGE_PATH` is set to
+`/var/lib/palsys/resources` so uploads persist across release switches.
+
+## User reports and chat mutes
+
+User-submitted reports and temporary moderation mutes require
+[`schema_v13_user_reports.sql`](schema/schema_v13_user_reports.sql) after
+schema v12. Reports store the reporter, reported account, offense category,
+optional details, and optional conversation/message references; message text is
+not copied into the report. The developer Reports page can mark reports as
+reviewed, apply a 24-hour chat mute, or suspend/reinstate a non-privileged
+account.
+
+Migrations are not applied automatically. On apmain, v13 was applied after v12
+on 2026-12-02 following a database backup. For integration/API testing, apply
+v12 and v13 in sequence to a separate test database and verify the report and
+account-action flows there.
+
+## Support ticket conversations
+
+Private ticket assignment and threaded replies require
+[`schema_v16_support_ticket_chat.sql`](schema/schema_v16_support_ticket_chat.sql)
+after schema v15. Apply it with a migration administrator; it adds
+`support_tickets.assigned_user_id` and the `support_ticket_messages` table.
+Add `support_ticket_messages` to `DB_ALLOWED_TABLES` when enabling the admin
+database browser for this schema. The application stores each opening report
+on its support ticket and subsequent messages in the thread table.

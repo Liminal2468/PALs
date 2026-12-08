@@ -1,0 +1,71 @@
+<dialog class="app-dialog user-profile-dialog" data-user-profile-dialog aria-labelledby="user-profile-title">
+    <div class="dialog-heading">
+        <div>
+            <p class="user-modal-kicker">USER INFO</p>
+            <h2 id="user-profile-title" data-user-profile-title>Student profile</h2>
+            <p data-user-profile-email></p>
+        </div>
+        <button type="button" class="user-modal-close" data-user-profile-close aria-label="Close profile">×</button>
+    </div>
+
+    <div class="user-profile-sections">
+        <section class="user-profile-section" aria-labelledby="user-info-heading">
+            <h3 id="user-info-heading">USER INFO</h3>
+            <dl class="user-profile-facts">
+                <div><dt>Username</dt><dd data-user-profile-name>—</dd></div>
+                <div><dt>Email</dt><dd data-user-profile-address>—</dd></div>
+                <div><dt>Activity</dt><dd data-user-profile-activity>—</dd></div>
+                <div><dt>Account created</dt><dd data-user-profile-created>—</dd></div>
+                <div class="user-profile-deletion-fact" data-user-deletion-fact hidden>
+                    <dt>Access / deletion</dt><dd data-user-profile-deletion>—</dd>
+                </div>
+            </dl>
+
+            <div class="user-recent-requests-heading">
+                <h4>Recent requests</h4>
+                <span>Latest 25</span>
+            </div>
+            <div class="user-recent-requests-scroll">
+                <table class="telemetry-table user-recent-requests-table">
+                    <caption class="sr-only">Recent learning requests for this student</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Date</th>
+                            <th scope="col">Subject / topic</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Request</th>
+                        </tr>
+                    </thead>
+                    <tbody data-user-recent-requests>
+                        <tr><td colspan="4">Loading recent requests…</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="user-profile-section user-controls-section" aria-labelledby="user-controls-heading">
+            <h3 id="user-controls-heading">USER CONTROL</h3>
+            <label class="user-role-control">
+                <span>Tutor / tutee access</span>
+                <select data-user-role-mode>
+                    <option value="tutor">Tutor only</option>
+                    <option value="tutee">Tutee only</option>
+                    <option value="hybrid">Hybrid (tutor &amp; tutee)</option>
+                </select>
+            </label>
+            <p class="user-control-note" data-user-role-note>Choose the account's learning role.</p>
+
+            <div class="user-control-buttons">
+                <button type="button" class="btn-secondary" data-user-email-open>Email student</button>
+                <button type="button" class="profile-delete-yes" data-user-delete-open>Delete user</button>
+                <button type="button" class="btn-primary user-restore-button" data-user-restore hidden>Enable account</button>
+            </div>
+            <p class="form-status" role="status" aria-live="polite" data-user-control-status></p>
+        </section>
+    </div>
+
+    <div class="user-profile-footer">
+        <button type="button" class="btn-secondary" data-user-profile-cancel>Cancel</button>
+        <button type="button" class="btn-primary" data-user-profile-save>Save</button>
+    </div>
+</dialog>
