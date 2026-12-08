@@ -1,0 +1,58 @@
+@baseUrl = http://localhost:8432
+@userId = 1
+@developerCookie = replace-with-a-valid-palsys_identity-cookie
+@challenge = replace-with-challenge-returned-by-mfa-step-up
+
+### Get a student management profile
+GET {{baseUrl}}/dev/users/{{userId}}/management-profile
+Cookie: palsys_identity={{developerCookie}}
+
+### Set student roles to tutor, tutee, or hybrid
+PATCH {{baseUrl}}/dev/users/{{userId}}/roles
+Cookie: palsys_identity={{developerCookie}}
+Content-Type: application/json
+
+{
+  "roleMode": "hybrid"
+}
+
+### Begin deletion after TOTP verification
+POST {{baseUrl}}/dev/users/{{userId}}/deletion/challenge
+Cookie: palsys_identity={{developerCookie}}
+Content-Type: application/json
+
+{
+  "code": "000000"
+}
+
+### Confirm deletion after at least ten seconds
+POST {{baseUrl}}/dev/users/{{userId}}/deletion/confirm
+Cookie: palsys_identity={{developerCookie}}
+Content-Type: application/json
+
+{
+  "challenge": "{{challenge}}"
+}
+
+### Cancel a deletion challenge
+POST {{baseUrl}}/dev/users/{{userId}}/deletion/cancel
+Cookie: palsys_identity={{developerCookie}}
+Content-Type: application/json
+
+{
+  "challenge": "{{challenge}}"
+}
+
+### Restore access during the 30-day recovery period
+POST {{baseUrl}}/dev/users/{{userId}}/restore
+Cookie: palsys_identity={{developerCookie}}
+
+### Send a plain-text email to the saved account address
+POST {{baseUrl}}/dev/users/{{userId}}/email
+Cookie: palsys_identity={{developerCookie}}
+Content-Type: application/json
+
+{
+  "subject": "PALs account support",
+  "body": "Please contact the PALs support team if you need help with your account."
+}

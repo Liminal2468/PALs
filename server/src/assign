@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+readonly SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+readonly SERVER_DIR="$(dirname -- "$SCRIPT_DIR")"
+
+usage() {
+    cat <<'USAGE'
+Usage:
+  server/src/assign developer EMAIL
+
+Permanently grants developer access to an existing, active, linked PALs account.
+The account email must already be confirmed. This command does not create an
+account or change its password.
+USAGE
+}
+
+if (($# == 0)) || [[ "$1" == "-h" || "$1" == "--help" ]]; then
+    usage
+    exit 0
+fi
+
+if (($# != 2)) || [[ "$1" != "developer" ]]; then
+    usage >&2
+    exit 2
+fi
+
+exec "$SERVER_DIR/run" --cli assign "$@"

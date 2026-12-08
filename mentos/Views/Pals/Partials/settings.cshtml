@@ -1,0 +1,86 @@
+<div class="topbar">
+    <div>
+        <div class="topbar-title">Settings</div>
+        <div class="topbar-sub">Manage appearance, privacy, and learning-data preferences</div>
+    </div>
+</div>
+
+<div class="sub-content">
+    <section class="settings-intro panel">
+        <p class="page-eyebrow">Personalize PALs</p>
+        <h1>Appearance and privacy settings</h1>
+        <p class="page-description">Choose how PALs looks on this device and manage optional learning analytics.</p>
+    </section>
+
+    <section class="settings-card panel" aria-labelledby="appearanceTitle">
+        <div class="settings-card-copy">
+            <p class="page-eyebrow">Your display</p>
+            <h2 id="appearanceTitle">Appearance</h2>
+            <p>Use your device theme or choose light or dark mode. This preference is saved in this browser.</p>
+        </div>
+        <label class="settings-field" for="settingsTheme">Color theme
+            <select id="settingsTheme" data-settings-theme>
+                <option value="system">Use device setting</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+            </select>
+        </label>
+    </section>
+
+    <section class="settings-card panel" aria-labelledby="analyticsPreferenceTitle">
+        <div class="settings-card-copy">
+            <p class="page-eyebrow">Optional participation</p>
+            <h2 id="analyticsPreferenceTitle">Learning analytics</h2>
+            <p>When enabled, PALs records limited feature usage such as page views and time spent. Your account activity summary is visible only to you.</p>
+            <p class="form-status" data-settings-status role="status" aria-live="polite">Checking your current preference…</p>
+        </div>
+        <button class="btn-primary" type="button" data-settings-consent data-consented="false" disabled>Checking preference…</button>
+    </section>
+
+    <section class="settings-account-options" aria-labelledby="accountOptionsTitle">
+        <div class="settings-section-heading">
+            <p class="page-eyebrow">Account information</p>
+            <h2 id="accountOptionsTitle">Account options</h2>
+        </div>
+        <section class="settings-card panel" aria-labelledby="accountPrivacyTitle">
+            <div class="settings-card-copy">
+                <h3 id="accountPrivacyTitle">Profile visibility</h3>
+                <p>Your profile and learning interests help other PALs students find suitable study partners. Keep profile details focused on learning and do not include private contact information.</p>
+            </div>
+            <button class="btn-ghost" type="button" data-navigate="user">Review profile</button>
+        </section>
+        <button class="settings-password-link" type="button" data-password-change-open>Change password</button>
+    </section>
+
+    <section class="settings-card panel" aria-labelledby="settingsShortcutsTitle">
+        <div class="settings-card-copy">
+            <p class="page-eyebrow">Quick links</p>
+            <h2 id="settingsShortcutsTitle">Your PALs activity</h2>
+            <p>Review your sessions or see your private learning-activity summary.</p>
+        </div>
+        <div class="settings-links">
+            <button class="btn-ghost" type="button" data-navigate="sessions">My sessions</button>
+            <button class="btn-ghost" type="button" data-navigate="analytics">View analytics</button>
+        </div>
+    </section>
+</div>
+
+<dialog class="app-dialog password-change-dialog" data-password-change-dialog aria-labelledby="passwordChangeTitle">
+    <div class="dialog-heading">
+        <div>
+            <h2 id="passwordChangeTitle">Change password</h2>
+            <p>Verify your current password. New passwords need at least 8 characters, an uppercase and lowercase letter, a number, and a punctuation mark or symbol.</p>
+        </div>
+        <button class="btn-ghost" type="button" data-password-change-close>Close</button>
+    </div>
+    <form class="app-form" data-password-change-form>
+        <label>Current password<input name="currentPassword" type="password" autocomplete="current-password" required></label>
+        <label>New password<input name="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+        <label>Confirm new password<input name="confirmPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+        <p class="form-status" data-password-change-status role="status" aria-live="polite"></p>
+        <div class="form-actions">
+            <button class="btn-ghost" type="button" data-password-change-cancel>Cancel</button>
+            <button class="btn-primary" type="submit" data-password-change-submit>Update password</button>
+        </div>
+    </form>
+</dialog>

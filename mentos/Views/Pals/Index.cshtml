@@ -1,0 +1,205 @@
+@{
+    ViewData["Title"] = "PALs: STI College Cubao SHS | Homepage";
+    ViewData["Description"] = "PALs peer-assisted learning dashboard.";
+    ViewData["Stylesheet"] = "/styles/pals.css?v=announcement-post-match-v1";
+    ViewData["PageType"] = "pals";
+    ViewData["Scripts"] = new[] { "/scripts/markdown.js?v=markdown-safe-v1", "/scripts/pals.js?v=dev-chat-resources-reports-v1", "/scripts/messages.js?v=announcement-post-match-v1", "/scripts/live.js?v=announcement-markdown-v1" };
+}
+
+    <!--container for theme-->
+    <div class="palRoot" id="palRoot">
+
+    <!--header bar-->
+<header>
+    <div class="sidebar-toggle-container">
+        <button id="sidebarToggle" aria-label="Toggle Navigation">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-panels-top-left-icon lucide-panels-top-left"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 21V3"/></svg>
+        </button>
+    </div>
+
+    <a class="brand" href="/pals" aria-label="PALs homepage">
+        <img src="/z/pals.png" height="40px" alt="PALs"/>
+    </a>
+    
+    <button class="user-row header-user" type="button" data-navigate="user" aria-label="View and edit profile">
+        <div class="avatar" data-profile-avatar aria-hidden="true"></div>
+        <div class="user-details">
+        <div class="user-name" data-profile-name>Loading profile...</div>
+        <div class="user-role" data-profile-role></div>
+        <span class="tag blue" data-dummy-badge hidden>DUMMY</span>
+        </div>
+    </button>
+</header>
+
+<!-- shell containing sidebar and main content-->
+<div class="shell">
+    <!-- sidebar navigation -->
+    <aside class="sidebar">
+        
+        <nav class="sidebar-nav">
+            <h2 class="nav-section">Learning</h2>
+            <div class="nav-item active" data-page="home">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-house-icon lucide-house"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                <span class="nav-text">Home</span>
+            </div>
+            <div class="nav-item" data-page="tutors">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-users-icon lucide-users"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><path d="M16 3.128a4 4 0 0 1 0 7.744"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><circle cx="9" cy="7" r="4"/></svg>
+                <span class="nav-text">Find Tutors</span>
+            </div>
+            <div class="nav-item" data-page="tutees">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/><path d="m18 8 2 2 3-3"/></svg>
+                <span class="nav-text">Find Tutees</span>
+            </div>
+            <div class="nav-item" data-page="sessions">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-calendar-icon lucide-calendar"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>
+                <span class="nav-text">Sessions</span>
+            </div>
+            <div class="nav-item" data-page="messages">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.4L3 21l2.1-5.4A8.5 8.5 0 1 1 21 11.5Z"/><path d="M8 11h8M8 15h5"/></svg>
+                <span class="nav-text">Messages</span>
+            </div>
+            <div class="nav-item" data-page="resources">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-square-library-icon lucide-square-library"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 7v10"/><path d="M11 7v10"/><path d="m15 7 2 10"/></svg>
+                <span class="nav-text">Resources</span>
+            </div>
+            <div class="nav-border"></div>
+            <h2 class="nav-section">Insights</h2>
+            <div class="nav-item" data-page="analytics">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chart-no-axes-combined-icon lucide-chart-no-axes-combined"><path d="M12 16v5"/><path d="M16 14.639V21"/><path d="M20 10.656V21"/><path d="m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15"/><path d="M4 18.463V21"/><path d="M8 14.656V21"/></svg>
+                <span class="nav-text">Analytics</span>
+            </div>
+            <div class="nav-border"></div>
+            <h2 class="nav-section">Support &amp; settings</h2>
+            <div class="nav-item" data-page="settings">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-settings-icon lucide-settings"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg>
+                <span class="nav-text">Settings</span>
+            </div>
+            <div class="nav-item" data-page="help">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-question-mark-icon lucide-circle-question-mark"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+                <span class="nav-text">Help</span>
+            </div>
+            <div class="nav-item" data-page="feedback">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-messages-square-icon lucide-messages-square"><path d="M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/><path d="M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1"/></svg>
+                <span class="nav-text">Feedback</span>
+            </div>
+            <div class="nav-border"></div>
+            <h2 class="nav-section">Account</h2>
+            <button class="nav-item logout-item" type="button" data-live-logout>
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/></svg>
+                <span class="nav-text">Log out</span>
+            </button>
+            <p class="form-status form-status-error" data-logout-status role="alert" hidden></p>
+        </nav>
+
+        <!-- Mode switch -->
+        <div class="sidebar-switch">
+            <div class="switch">
+                <svg id="themeIcon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="var(--text-secondary)" stroke-width="1.5">
+                    <defs>
+                        <mask id="moon-cutout">
+                            <rect x="0" y="0" width="16" height="16" fill="white" />
+                            <circle id="mask-circle" cx="16" cy="0" r="4" fill="black" />
+                        </mask>
+                    </defs>
+                    <circle id="theme-circle" cx="8" cy="8" r="5" fill="none" mask="url(#moon-cutout)" />
+                </svg>
+
+                <span class="toggle-label" id="modeLabel">Light</span>
+                <label class="tog" aria-label="Toggle dark mode">
+                    <input type="checkbox" id="darkToggle">
+                    <div class="tog-track"></div>
+                    <div class="tog-thumb"></div>
+                </label>
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="var(--nav-item)" stroke-width="1.5" aria-hidden="true">
+                    <path d="M13 9.5A6 6 0 017 3.5a6.5 6.5 0 100 9 6 6 0 006-3z" stroke-linecap="round"/>
+                </svg>
+            </div>
+        </div>
+    </aside>
+
+
+    <!-- Main content area -->
+    <main>
+        <!-- Content area loaded from Pals partial views -->
+        <div class="content"></div>
+    </main>
+</div>
+
+<dialog class="app-dialog profile-onboarding-dialog" data-profile-onboarding-dialog aria-labelledby="profileOnboardingTitle" aria-describedby="profileOnboardingDescription">
+    <form class="app-form profile-onboarding-form" data-profile-onboarding>
+        <div class="dialog-heading">
+            <div>
+                <p class="page-eyebrow">One-time setup</p>
+                <h2 id="profileOnboardingTitle">Set up your learning profile</h2>
+                <p id="profileOnboardingDescription">A few details help classmates find the right peer-learning match. Complete this before continuing.</p>
+            </div>
+        </div>
+        <div class="profile-onboarding-grid">
+            <label>First name<input name="firstName" maxlength="80" autocomplete="given-name" required></label>
+            <label>Middle initial <span class="field-help">(optional)</span><input name="middleInitial" maxlength="1" autocomplete="additional-name"></label>
+            <label>Last name<input name="lastName" maxlength="80" autocomplete="family-name" required></label>
+            <label>Section<input name="section" maxlength="40" placeholder="e.g. ICT 12-A" required></label>
+            <label>Grade
+                <select name="grade" required>
+                    <option value="">Choose your level</option>
+                    <option value="10">Grade 10</option>
+                    <option value="11">Grade 11</option>
+                    <option value="12">Grade 12</option>
+                    <option value="College">College</option>
+                </select>
+            </label>
+            <label class="profile-onboarding-about">About <span class="field-help">(optional)</span>
+                <textarea name="bio" maxlength="300" rows="3" placeholder="Share a little about your learning goals."></textarea>
+            </label>
+            <label class="profile-onboarding-interests">Learning interests
+                <select name="subjects" multiple size="5" required aria-describedby="profileOnboardingInterestsHelp">
+                    <option>Programming</option>
+                    <option>Mathematics</option>
+                    <option>Science</option>
+                    <option>Research</option>
+                    <option>Self improvement</option>
+                </select>
+                <span class="field-help" id="profileOnboardingInterestsHelp">Select one or more subjects. Use Ctrl (Windows/Linux) or Command (Mac) to select several.</span>
+            </label>
+        </div>
+        <div class="profile-role-lock" aria-label="Fixed roles">Your PALs roles <strong>Tutor + tutee</strong><span>Both roles are enabled for peer-assisted learning.</span></div>
+        <p class="form-status" data-profile-onboarding-status role="status" aria-live="polite"></p>
+        <button class="btn-primary" type="submit" data-profile-onboarding-submit>Save profile and continue</button>
+    </form>
+</dialog>
+
+<dialog class="app-dialog user-report-dialog" data-user-report-dialog aria-labelledby="userReportTitle">
+    <form class="app-form" data-user-report-form>
+        <div class="dialog-heading">
+            <div>
+                <h2 id="userReportTitle" data-user-report-label>Report user</h2>
+                <p>Reports are reviewed by PALs administrators. Do not include passwords or unrelated personal information.</p>
+            </div>
+            <button class="icon-button" type="button" data-user-report-close aria-label="Close report dialog">&times;</button>
+        </div>
+        <input type="hidden" name="reportedUserId">
+        <input type="hidden" name="reportedUserName">
+        <input type="hidden" name="conversationId">
+        <input type="hidden" name="messageId">
+        <label>Reason
+            <select name="offenseCode" required>
+                <option value="">Choose a reason</option>
+                <option value="harassment">Harassment or bullying</option>
+                <option value="inappropriate_content">Inappropriate content</option>
+                <option value="spam">Spam</option>
+                <option value="threats">Threats or intimidation</option>
+                <option value="privacy">Privacy concern</option>
+                <option value="other">Other</option>
+            </select>
+        </label>
+        <label>Details (optional)
+            <textarea name="details" rows="4" maxlength="1000" placeholder="Share only the details needed to review this report."></textarea>
+        </label>
+        <p class="form-status" data-user-report-status role="status" aria-live="polite"></p>
+        <div class="form-actions">
+            <button class="btn-ghost" type="button" data-user-report-close>Cancel</button>
+            <button class="btn-primary" type="submit" data-user-report-submit>Submit report</button>
+        </div>
+    </form>
+</dialog>
+<!-- JavaScript for dark mode toggle -->

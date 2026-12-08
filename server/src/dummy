@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+readonly SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+readonly SERVER_DIR="$(dirname -- "$SCRIPT_DIR")"
+
+usage() {
+    cat <<'USAGE'
+Usage:
+  server/src/dummy create -ID <six digits> [-n|-Name <name>] [-r <role>]...
+  server/src/dummy list
+  server/src/dummy remove -ID <six digits>
+
+Roles: student, tutor, tutee, admin. Without -r, creates student and admin roles.
+Dummy accounts expire 30 days after creation.
+USAGE
+}
+
+if (($# == 0)) || [[ "$1" == "-h" || "$1" == "--help" ]]; then
+    usage
+    exit 0
+fi
+
+exec "$SERVER_DIR/run" --cli dummy "$@"

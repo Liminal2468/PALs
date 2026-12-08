@@ -1,0 +1,60 @@
+@baseUrl = http://127.0.0.1:8432
+@hostKey = {{hostSharedKey}}
+@sessionKey = {{palsSession}}
+@developerCookie = {{developerCookie}}
+@ticketId = 1
+
+### List staff available for learner tickets
+GET {{baseUrl}}/internal/v1/support/agents
+X-Pals-Host-Key: {{hostKey}}
+X-Pals-Session: {{sessionKey}}
+
+### List the signed-in learner's tickets
+GET {{baseUrl}}/internal/v1/support/tickets
+X-Pals-Host-Key: {{hostKey}}
+X-Pals-Session: {{sessionKey}}
+
+### Create a support ticket (null selects random eligible staff)
+POST {{baseUrl}}/internal/v1/support
+Content-Type: application/json
+X-Pals-Host-Key: {{hostKey}}
+X-Pals-Session: {{sessionKey}}
+
+{
+  "category": "Student support",
+  "subject": "Help with a class",
+  "message": "I need help finding the right learning resource.",
+  "assignedStaffUserId": null
+}
+
+### Read a ticket thread as its requester
+GET {{baseUrl}}/internal/v1/support/tickets/{{ticketId}}
+X-Pals-Host-Key: {{hostKey}}
+X-Pals-Session: {{sessionKey}}
+
+### Add a learner reply
+POST {{baseUrl}}/internal/v1/support/tickets/{{ticketId}}/messages
+Content-Type: application/json
+X-Pals-Host-Key: {{hostKey}}
+X-Pals-Session: {{sessionKey}}
+
+{
+  "message": "Here is a little more detail about my question."
+}
+
+### List tickets in the privileged developer inbox
+GET {{baseUrl}}/dev/support/tickets
+Cookie: palsys_identity={{developerCookie}}
+
+### Read a ticket in the privileged developer inbox
+GET {{baseUrl}}/dev/support/tickets/{{ticketId}}
+Cookie: palsys_identity={{developerCookie}}
+
+### Reply as the signed-in administrator
+POST {{baseUrl}}/dev/support/tickets/{{ticketId}}/messages
+Content-Type: application/json
+Cookie: palsys_identity={{developerCookie}}
+
+{
+  "message": "Thanks for reaching out. We will help you with this."
+}
