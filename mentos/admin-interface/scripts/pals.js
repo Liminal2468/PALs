@@ -311,6 +311,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             target.replaceChildren(...rows);
         }
 
+        // Student profile dialog renderer: selected-user fields and controls.
         function renderProfile(profile) {
             selectedProfile = profile;
             const hasSavedParticipantRole = Array.isArray(profile.roles)

@@ -1053,6 +1053,7 @@ main{
 .user-email-form .user-profile-footer{position:static;margin:4px -26px -22px}
 .user-email-form .form-status:empty{display:none}
 .user-profile-dialog [hidden],.user-deletion-dialog [hidden],.user-email-dialog [hidden]{display:none!important}
+
 @media(max-width:640px){
     .home-section .telemetry-section-header{align-items:flex-start;flex-wrap:wrap;gap:10px}
     .telemetry-refresh-control{flex-basis:100%}
