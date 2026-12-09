@@ -2846,21 +2846,31 @@ public sealed class PalsDataStore
 
     public Task<string> CreateTrustedAdminSessionAsync(
         PalsUser user,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        DateTimeOffset? accessExpiresAt = null)
     {
         if (user.IsDummy || user.Role is not ("admin" or "developer"))
             throw new InvalidOperationException("Only a non-dummy privileged account can create a trusted admin session.");
-        return CreateSessionAsync(user, TimeSpan.FromDays(5), trustedAdminSession: true, cancellationToken);
+        return CreateSessionAsync(
+            user,
+            TimeSpan.FromDays(5),
+            trustedAdminSession: true,
+            cancellationToken,
+            accessExpiresAt);
     }
 
     private async Task<string> CreateSessionAsync(
         PalsUser user,
         TimeSpan lifetime,
         bool trustedAdminSession,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        DateTimeOffset? accessExpiresAt = null)
     {
         if (lifetime <= TimeSpan.Zero || lifetime > TimeSpan.FromDays(5))
             throw new ArgumentOutOfRangeException(nameof(lifetime));
+        var now = DateTimeOffset.UtcNow;
+        if (accessExpiresAt is { } accessExpiry && accessExpiry <= now)
+            throw new InvalidOperationException("Temporary privileged access has expired.");
 
         var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48)).Replace("+", "-", StringComparison.Ordinal).Replace("/", "_", StringComparison.Ordinal).TrimEnd('=');
         var data = JsonSerializer.Serialize(new
@@ -2873,13 +2883,15 @@ public sealed class PalsDataStore
             user.DummyExpiresAt,
             trustedAdminSession,
         });
-        var expiresAt = DateTime.UtcNow.Add(lifetime);
+        var expiresAt = now.Add(lifetime);
+        if (accessExpiresAt is { } expiry && expiry < expiresAt)
+            expiresAt = expiry;
         await ExecuteAsync(
             "INSERT INTO web_sessions (session_key, session_data, expires_at) VALUES (@key, @data, @expiresAt)",
             cancellationToken,
             ("@key", token),
             ("@data", data),
-            ("@expiresAt", expiresAt));
+            ("@expiresAt", expiresAt.UtcDateTime));
         return token;
     }
 

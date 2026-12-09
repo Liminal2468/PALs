@@ -20,6 +20,15 @@ public sealed class DeveloperLoginRoutingPolicyTests
             false));
     }
 
+    [Fact]
+    public void RoutesValidatorAccountsToAdminLoginBeforeTheirDeveloperRoleIsApplied()
+    {
+        Assert.True(DeveloperLoginRoutingPolicy.RequiresAdminLogin(
+            "validator.100000@cubao.sti.edu.ph",
+            "student",
+            false));
+    }
+
     [Theory]
     [InlineData("admin", false)]
     [InlineData("developer", false)]

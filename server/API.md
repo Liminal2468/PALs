@@ -390,6 +390,7 @@ Active schema files are under database/schema/:
 | schema_v15_password_reset_and_profile_onboarding.sql | Removes temporary validator grants while preserving admins, adds password reset key hashes, profile names, and Grade 10/College support |
 | schema_v16_support_ticket_chat.sql | Adds ticket staff assignment and private threaded support messages |
 | schema_v17_user_management_retention.sql | Adds last activity, recoverable deletion metadata, and hashed one-time deletion challenges |
+| schema_v18_validator_developer_access.sql | Grants the four approved validator accounts temporary developer access through 2026-12-17 23:59:59 PHT |
 
 These scripts are not applied automatically. The runtime dbpals account should
 retain application CRUD privileges; use a separate migration administrator to

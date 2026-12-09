@@ -99,6 +99,46 @@ public sealed class DeveloperRolePolicyTests
         Assert.Equal(now.AddMinutes(15).ToUnixTimeSeconds(), properties.ExpiresUtc?.ToUnixTimeSeconds());
     }
 
+    [Fact]
+    public void TemporaryDeveloperSessionExpiresAtItsGrantCutoff()
+    {
+        var now = DateTimeOffset.Parse("2026-12-17T15:59:59Z");
+        var expiresAt = DateTimeOffset.Parse("2026-12-17T16:00:00Z");
+        var claims = new[]
+            {
+                new Claim(ClaimTypes.Role, "developer"),
+            }
+            .Concat(DeveloperSessionPolicy.TrustedMfaClaimsFor(expiresAt));
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+            claims,
+            "identity-cookie",
+            ClaimTypes.Name,
+            ClaimTypes.Role));
+
+        Assert.True(DeveloperSessionPolicy.IsTrustedMfaSession(principal, now));
+        Assert.False(DeveloperSessionPolicy.IsTrustedMfaSession(principal, expiresAt));
+        Assert.Equal(
+            expiresAt,
+            DeveloperSessionPolicy.CreateTrustedSessionProperties(now, expiresAt).ExpiresUtc);
+    }
+
+    [Fact]
+    public void TemporaryMfaSetupCannotContinueAfterGrantCutoff()
+    {
+        var expiresAt = DateTimeOffset.Parse("2026-12-17T16:00:00Z");
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(
+            DeveloperSessionPolicy.MfaSetupClaimsFor(expiresAt),
+            "identity-cookie",
+            ClaimTypes.Name,
+            ClaimTypes.Role));
+
+        Assert.True(DeveloperSessionPolicy.IsMfaSetupPending(principal, expiresAt.AddSeconds(-1)));
+        Assert.False(DeveloperSessionPolicy.IsMfaSetupPending(principal, expiresAt));
+        Assert.Equal(
+            expiresAt,
+            DeveloperSessionPolicy.CreateMfaSetupProperties(expiresAt.AddMinutes(-5), expiresAt).ExpiresUtc);
+    }
+
     [Theory]
     [InlineData("GET", "/dev/mfa", true)]
     [InlineData("GET", "/index.html", true)]

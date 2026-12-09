@@ -53,7 +53,7 @@ public sealed class VerificationEmailSender(IConfiguration configuration)
                     {
                         Text = new Content
                         {
-                            Data = $"Your PALs verification code is {code}. It expires shortly. Never share this code with anyone.",
+                            Data = $"Your PALs verification code is {code}. It expires in 60 seconds. Never share this code with anyone.",
                             Charset = "UTF-8",
                         },
                         Html = new Content

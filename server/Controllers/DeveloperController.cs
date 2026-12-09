@@ -70,10 +70,10 @@ public sealed class DeveloperController : ControllerBase
 
             await signInManager.SignInWithClaimsAsync(
                 authenticated.User,
-                DeveloperSessionPolicy.CreateMfaSetupProperties(DateTimeOffset.UtcNow),
-                [new System.Security.Claims.Claim(
-                    DeveloperSessionPolicy.MfaSetupPendingClaim,
-                    DeveloperSessionPolicy.MfaSetupPendingValue)]);
+                DeveloperSessionPolicy.CreateMfaSetupProperties(
+                    DateTimeOffset.UtcNow,
+                    authenticated.TemporaryAccessExpiresAt),
+                DeveloperSessionPolicy.MfaSetupClaimsFor(authenticated.TemporaryAccessExpiresAt));
             return Ok(new { data = new { status = "mfa_setup_required", email = authenticated.Email } });
         }
 
@@ -116,8 +116,10 @@ public sealed class DeveloperController : ControllerBase
 
         await signInManager.SignInWithClaimsAsync(
             account.User,
-            DeveloperSessionPolicy.CreateTrustedSessionProperties(DateTimeOffset.UtcNow),
-            DeveloperSessionPolicy.TrustedMfaClaims);
+            DeveloperSessionPolicy.CreateTrustedSessionProperties(
+                DateTimeOffset.UtcNow,
+                account.TemporaryAccessExpiresAt),
+            DeveloperSessionPolicy.TrustedMfaClaimsFor(account.TemporaryAccessExpiresAt));
         return Ok(new { data = new { status = "authenticated", email = account.Email, role = account.Role } });
     }
 
@@ -1308,8 +1310,10 @@ public sealed class DeveloperController : ControllerBase
         {
             await signInManager.SignInWithClaimsAsync(
                 user,
-                DeveloperSessionPolicy.CreateTrustedSessionProperties(DateTimeOffset.UtcNow),
-                DeveloperSessionPolicy.TrustedMfaClaims);
+                DeveloperSessionPolicy.CreateTrustedSessionProperties(
+                    DateTimeOffset.UtcNow,
+                    account.TemporaryAccessExpiresAt),
+                DeveloperSessionPolicy.TrustedMfaClaimsFor(account.TemporaryAccessExpiresAt));
         }
         return Ok(new { data = new { enabled = true, recoveryCodes } });
     }
@@ -1370,6 +1374,7 @@ public sealed class DeveloperController : ControllerBase
     {
         if (User.Identity?.IsAuthenticated != true) return AuthenticationRequired();
         return DeveloperRolePolicy.IsPrivileged(User)
+            && DeveloperSessionPolicy.HasActiveTemporaryAccess(User, DateTimeOffset.UtcNow)
             ? null
             : StatusCode(StatusCodes.Status403Forbidden, new { error = new { code = "forbidden", message = "Administrator or developer access is required." } });
     }
@@ -1388,7 +1393,10 @@ public sealed class DeveloperController : ControllerBase
     {
         email = User.FindFirstValue(ClaimTypes.Email) ?? User.Identity?.Name ?? string.Empty;
         role = User.FindFirstValue(ClaimTypes.Role) ?? string.Empty;
-        return User.Identity?.IsAuthenticated == true && email.Length > 0 && role.Length > 0;
+        return User.Identity?.IsAuthenticated == true
+            && email.Length > 0
+            && role.Length > 0
+            && DeveloperSessionPolicy.HasActiveTemporaryAccess(User, DateTimeOffset.UtcNow);
     }
 
     private IActionResult AuthenticationRequired() =>

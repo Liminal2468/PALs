@@ -20,6 +20,8 @@ public static class DeveloperLoginRoutingPolicy
     {
         if (IsPalsAdminAddress(email))
             return true;
+        if (ValidatorDeveloperAccessPolicy.IsAllowedEmail(email))
+            return true;
         return !isDummy && (palRole is "admin" or "developer");
     }
 }

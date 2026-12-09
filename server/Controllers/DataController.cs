@@ -160,6 +160,8 @@ public sealed class DataController : ControllerBase
             {
                 PendingLoginVerificationStatus.InvalidCode =>
                     (StatusCodes.Status400BadRequest, "invalid_verification_code", "The verification code is incorrect."),
+                PendingLoginVerificationStatus.RecentlyUsed =>
+                    (StatusCodes.Status409Conflict, "verification_code_recently_used", "This verification code was used recently. Request a new code or wait 30 seconds."),
                 PendingLoginVerificationStatus.Expired =>
                     (StatusCodes.Status410Gone, "verification_attempt_expired", "The verification attempt has expired."),
                 PendingLoginVerificationStatus.AttemptsExceeded =>
@@ -271,6 +273,8 @@ public sealed class DataController : ControllerBase
             return BadRequest(Error("terms_required", "Accept the PALs terms before signing in."));
         if (!DummyAccountRules.IsSchoolEmail(email) || string.IsNullOrEmpty(password))
             return Unauthorized(Error("invalid_credentials", "The school email or password is incorrect."));
+        if (ValidatorDeveloperAccessPolicy.IsAllowedEmail(email))
+            return Unauthorized(Error("admin_login_required", "Use the developer sign-in for this validator account."));
 
         var user = await store.FindUserAsync(email!, cancellationToken);
         if (user is null
@@ -423,7 +427,19 @@ public sealed class DataController : ControllerBase
         }
         var user = await store.FindUserAsync(credential.Email, cancellationToken);
         if (user is null) return Unauthorized(Error("invalid_credentials", "The administrator account is not active."));
-        var sessionKey = await store.CreateTrustedAdminSessionAsync(user, cancellationToken);
+        string sessionKey;
+        try
+        {
+            sessionKey = await store.CreateTrustedAdminSessionAsync(
+                user,
+                cancellationToken,
+                credential.TemporaryAccessExpiresAt);
+        }
+        catch (InvalidOperationException) when (credential.TemporaryAccessExpiresAt is not null)
+        {
+            return Unauthorized(Error("temporary_access_expired", "Developer access is unavailable or has expired."));
+        }
+
         return Ok(new { sessionKey, trustedSession = true, account = new { email = user.Email, role = credential.Role, status = user.Status } });
     }
 

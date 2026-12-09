@@ -196,6 +196,15 @@ with a migration administrator before deploying the new account-management
 endpoints. Tutor/tutee-only identities do not receive the developer directory
 navigation or API data.
 
+The four validator accounts' temporary developer grants are restored by
+[`schema_v18_validator_developer_access.sql`](database/schema/schema_v18_validator_developer_access.sql).
+Those grants expire at 2026-12-17 16:00 UTC (23:59:59 PHT); developer and HOST
+sessions are capped at that cutoff, and expired grants cannot start new
+sessions. Validator addresses use the developer sign-in flow, not student
+email-code or password login. Deploy the release with grant checks before
+applying v18; applying the role assignments to an older release would bypass
+the expiry enforcement.
+
 The explicitly gated password-reset email smoke command is documented in
 [`server-tests/email-smoke/README.md`](../server-tests/email-smoke/README.md).
 It sends only to the fixed, user-approved test inbox and contains an invalid

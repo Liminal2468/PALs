@@ -78,6 +78,7 @@ builder.Services.Configure<CookieAuthenticationOptions>(IdentityConstants.TwoFac
     options.Cookie.SameSite = SameSiteMode.Lax;
 });
 builder.Services.AddScoped<DeveloperIdentityStore>();
+builder.Services.AddScoped<ValidatorDeveloperAccessStore>();
 builder.Services.AddScoped<MfaReplayStore>();
 builder.Services.AddScoped<PalsDataStore>();
 builder.Services.AddScoped<IDeveloperUserManagementService, DeveloperUserManagementService>();

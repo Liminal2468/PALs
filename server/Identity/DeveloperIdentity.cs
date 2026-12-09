@@ -8,7 +8,8 @@ namespace Palsys.Server.Identity;
 public sealed record DeveloperCredential(
     string Email,
     string Role,
-    PalIdentityUser User)
+    PalIdentityUser User,
+    DateTimeOffset? TemporaryAccessExpiresAt = null)
 {
     public bool TwoFactorEnabled => User.TwoFactorEnabled;
 }
@@ -28,17 +29,20 @@ public sealed class DeveloperIdentityStore
     private readonly UserManager<PalIdentityUser> users;
     private readonly RoleManager<PalIdentityRole> roles;
     private readonly MfaReplayStore mfaReplay;
+    private readonly ValidatorDeveloperAccessStore validatorDeveloperAccess;
     private readonly string connectionString;
 
     public DeveloperIdentityStore(
         UserManager<PalIdentityUser> users,
         RoleManager<PalIdentityRole> roles,
         MfaReplayStore mfaReplay,
+        ValidatorDeveloperAccessStore validatorDeveloperAccess,
         IConfiguration configuration)
     {
         this.users = users;
         this.roles = roles;
         this.mfaReplay = mfaReplay;
+        this.validatorDeveloperAccess = validatorDeveloperAccess;
         connectionString = IdentityConnection.Build(configuration);
     }
 
@@ -64,12 +68,28 @@ public sealed class DeveloperIdentityStore
         if (user is null || !await users.IsEmailConfirmedAsync(user)) return null;
         if (await users.IsLockedOutAsync(user)) return null;
 
+        var normalizedEmail = user.Email ?? email.Trim().ToLowerInvariant();
+        var isValidator = ValidatorDeveloperAccessPolicy.IsAllowedEmail(normalizedEmail);
         var userRoles = await users.GetRolesAsync(user);
-        var role = userRoles.FirstOrDefault(value => AllowedRoles.Contains(value, StringComparer.Ordinal));
+        var role = isValidator
+            ? userRoles.FirstOrDefault(value => value == "developer")
+            : userRoles.FirstOrDefault(value => AllowedRoles.Contains(value, StringComparer.Ordinal));
         if (role is null || !await IsPalAccountActiveAsync(user.PalUserId, cancellationToken)) return null;
         if (!await roles.RoleExistsAsync(role)) return null;
-        var normalizedEmail = user.Email ?? email.Trim().ToLowerInvariant();
-        return new DeveloperCredential(normalizedEmail, role, user);
+
+        DateTimeOffset? temporaryAccessExpiresAt = null;
+        if (isValidator)
+        {
+            if (user.PalUserId is not long palUserId) return null;
+            temporaryAccessExpiresAt = await validatorDeveloperAccess.GetActiveAccessExpiresAtAsync(
+                normalizedEmail,
+                user.Id,
+                palUserId,
+                cancellationToken);
+            if (temporaryAccessExpiresAt is null) return null;
+        }
+
+        return new DeveloperCredential(normalizedEmail, role, user, temporaryAccessExpiresAt);
     }
 
     public async Task<IReadOnlyList<RegisteredDeveloperAccount>> ListPrivilegedAccountsAsync()

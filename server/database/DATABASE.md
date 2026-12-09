@@ -156,3 +156,21 @@ after schema v15. Apply it with a migration administrator; it adds
 Add `support_ticket_messages` to `DB_ALLOWED_TABLES` when enabling the admin
 database browser for this schema. The application stores each opening report
 on its support ticket and subsequent messages in the thread table.
+
+## Temporary validator developer access
+
+The four existing validator accounts' temporary developer grants require
+[`schema_v18_validator_developer_access.sql`](schema/schema_v18_validator_developer_access.sql)
+after schema v17. It records their access expiry as 2026-12-17 16:00:00 UTC
+(2026-12-17 23:59:59 PHT), assigns the developer role without removing their
+student role, and revokes their existing HOST sessions so they must sign in
+again. Validator addresses route exclusively through the MFA-protected
+developer flow. The application rejects validator developer sign-ins without
+an active grant and caps both developer cookies and trusted HOST sessions at
+the grant expiry.
+
+Back up the selected database, deploy the release containing v18 grant checks,
+then apply the migration with a migration administrator. Do not assign these
+developer roles while an older release is active. Verify all four grants and
+their expiry before considering the extension complete; the release restart
+must happen before the migration, not after it.

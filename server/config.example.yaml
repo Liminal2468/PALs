@@ -23,11 +23,8 @@ JWT_TRUSTED_KEYS_DIR: database/keys/trusted # VALUE: directory containing truste
 # TOTP Environments
 
 # HOST_SHARED_KEY and SHARED_SECRET are loaded from the ignored .env file, not YAML.
-STEP: 30 # VALUE: TOTP step in seconds
-ATOMIC_ALLOWEDWINDOW: 1 # VALUE: adjacent TOTP steps allowed on each side
 CODE_LENGTH: 6 # VALUE: fixed six-digit verification code length
 MAX_ATTEMPTS: 5 # VALUE: incorrect code submissions before invalidating an attempt
-PENDING_TTL: 300 # VALUE: maximum pending-login lifetime in seconds
 SENDER_EMAIL: noreply@noteriety.top # VALUE: SES-verified sender identity address
 AWS_REGION: ap-southeast-2 # VALUE: AWS region containing the SES identity
 PUBLIC_BASE_URL: https://pals.example.edu # VALUE: public HTTPS origin used in password reset links

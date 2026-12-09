@@ -1,13 +1,13 @@
 # Validation Test Log
 
-## Current production topology — 2026-12-08
+## Current production topology — 2026-12-09
 
 - Mentos runs on `root@pals` at
-  `/opt/pals/mentos/releases/20261208T110010Z`; DBSERV runs on `root@dbpals`
-  at `/opt/server/releases/20261208T1053Z`.
+  `/opt/pals/mentos/releases/20261209T045552Z`; DBSERV runs on `root@dbpals`
+  at `/opt/server/releases/20261209T135245Z`.
 - Mentos points to DBSERV on dbpals over tailnet-only HTTPS.
 - The active DBSERV database is `palsys_live_20261204T152444Z`; the previous
-  `palsys_stage_20261204` and empty `palsys` schemas are retained. Schema v17
+  `palsys_stage_20261204` and empty `palsys` schemas are retained. Schema v18
   is applied. apmain's DBSERV remains separate and is not used by Mentos.
 
 ## Initial review — 2026-12-03
@@ -104,6 +104,7 @@
 | D-49 | PASS — REQUEST TELEMETRY INTERVAL AND SPARKLINES DEPLOYED | Deployed Mentos only as `/opt/pals/mentos/releases/20261208T153725Z`. The installer reported healthy; `pals.service` is active, local and public health return HTTP 200, and deployed asset hashes match the workspace. Live browser verification confirmed the 300ms and 5s options update the telemetry refresh status, the default 1s option is restored, and all four sparklines render rolling samples. No DBSERV, database, or user data changes. | 2026-12-08 | Production |
 | D-50 | PASS — CLOSED PROFILE DIALOG AND STUDENT TYPOGRAPHY FIXED | The active admin stylesheet still forced the unselected student-profile dialog to `display:grid`; deployed the existing `[open]`-scoped rule with a fresh cache key. Added a renderer label comment in the admin script and changed student dashboard display headings from Space Grotesk to Arial. Deployed Mentos as `/opt/pals/mentos/releases/20261209T045552Z`; installer and service health checks passed, local/public health returned HTTP 200, and deployed asset hashes matched. Chromium regression confirmed the dialog stays hidden until opened and hides again after close. Preserved the existing profile template and excluded the unrelated untracked image. No DBSERV or database changes. | 2026-12-09 | Production |
 | D-51 | PASS — DBPALS PASSWORD-RESET LINK CONFIGURATION REPAIRED | Diagnosed the missing reset email: dbpals had `SENDER_EMAIL` and `AWS_REGION` configured but lacked required `PUBLIC_BASE_URL`; reset requests returned the privacy-preserving generic HTTP 200 while the backend could not form the email link. Added `https://pals.noteriety.top` to `/opt/server/config.yaml` after creating protected backup `/var/backups/palsys/pre-password-reset-public-base-url-20261209T1315Z.yaml` (mode 600), then restarted `pals.service`. Service is active, `/db/health` returns ready, and MariaDB responds. Four eligible accounts exist globally; no test reset email was sent and no account or password was changed. | 2026-12-09 | Production |
+| D-52 | PASS — 60-SECOND EMAIL CODES AND EXPIRING VALIDATOR ACCESS DEPLOYED | Full server test suite passed 151/151. Backed up the active database to `/var/backups/palsys/pre-validator-developer-access-20261209T135245Z.sql.gz` (mode 600, 253,188 bytes, gzip integrity passed; SHA-256 `b6b7b3a8df78f6c0776909b69054652e3483b1a33920d26b3d7c93120794c5c3`), then applied schema v18 to `palsys_live_20261204T152444Z`. Deployed DBSERV `/opt/server/releases/20261209T135245Z`; the self-contained server checksum matches the local build (`5a22cd74f1fcc91d65f47af9ebd7934ddddc2bcbbd2b436acb92dff8fb9f8900`). A failed immediate readiness probe triggered automatic rollback; the readiness-aware redeploy passed. Verified four active grants through `2026-12-17 16:00:00 UTC`, developer and student roles retained in both role stores, zero remaining HOST sessions for those accounts, and active service with `/db/health` ready. No validator passwords were submitted, MFA was not enrolled, and no verification email was sent. Mentos and apmain were not changed. | 2026-12-09 | dbpals |
 
 Schema v14 is applied and verified. The requested dummy tutoring flow and
 bidirectional chat test passed in production. The public developer route is

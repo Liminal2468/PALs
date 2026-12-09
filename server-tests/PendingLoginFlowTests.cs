@@ -6,6 +6,60 @@ namespace Palsys.Server.Tests;
 public sealed class PendingLoginFlowTests
 {
     [Fact]
+    public void VerificationCodeHasSixtySecondsFromIssuance()
+    {
+        var store = new PendingLoginStore(CreateConfig());
+        var attempt = store.Create("student.123456@cubao.sti.edu.ph", termsAccepted: true)
+            ?? throw new InvalidOperationException("The pending login could not be created.");
+
+        Assert.Equal(60, attempt.ExpiresInSeconds);
+    }
+
+    [Fact]
+    public void VerificationCodeExpiresSixtySecondsAfterCreation()
+    {
+        var clock = new MutableTimeProvider(DateTimeOffset.Parse("2026-12-01T00:00:00Z"));
+        var store = new PendingLoginStore(CreateConfig(), clock);
+        var attempt = store.Create("student.123456@cubao.sti.edu.ph", termsAccepted: true)
+            ?? throw new InvalidOperationException("The pending login could not be created.");
+
+        clock.Advance(TimeSpan.FromSeconds(60));
+
+        Assert.Equal(PendingLoginVerificationStatus.Expired, store.Verify(attempt.AttemptId, attempt.Code).Status);
+    }
+
+    [Fact]
+    public void VerificationCodeRemainsValidUntilItsSixtySecondExpiry()
+    {
+        var clock = new MutableTimeProvider(DateTimeOffset.Parse("2026-12-01T00:00:00Z"));
+        var store = new PendingLoginStore(CreateConfig(), clock);
+        var attempt = store.Create("student.123456@cubao.sti.edu.ph", termsAccepted: true)
+            ?? throw new InvalidOperationException("The pending login could not be created.");
+
+        clock.Advance(TimeSpan.FromSeconds(59));
+
+        Assert.Equal(PendingLoginVerificationStatus.Verified, store.Verify(attempt.AttemptId, attempt.Code).Status);
+    }
+
+    [Fact]
+    public void UsedCodeCannotVerifyAnotherLoginDuringThirtySecondCooldown()
+    {
+        var clock = new MutableTimeProvider(DateTimeOffset.Parse("2026-12-01T00:00:00Z"));
+        var store = new PendingLoginStore(CreateConfig(), clock, () => "123456");
+        var first = store.Create("student.123456@cubao.sti.edu.ph", termsAccepted: true)
+            ?? throw new InvalidOperationException("The pending login could not be created.");
+        Assert.Equal(PendingLoginVerificationStatus.Verified, store.Verify(first.AttemptId, first.Code).Status);
+
+        var second = store.Create("student.123456@cubao.sti.edu.ph", termsAccepted: true)
+            ?? throw new InvalidOperationException("The pending login could not be created.");
+        clock.Advance(TimeSpan.FromSeconds(29));
+        Assert.Equal(PendingLoginVerificationStatus.RecentlyUsed, store.Verify(second.AttemptId, second.Code).Status);
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal(PendingLoginVerificationStatus.Verified, store.Verify(second.AttemptId, second.Code).Status);
+    }
+
+    [Fact]
     public void IncorrectCodeIsRejectedAndCorrectCodeVerifiesOnlyOnce()
     {
         var store = new PendingLoginStore(CreateConfig());
@@ -60,13 +114,19 @@ public sealed class PendingLoginFlowTests
         var settings = new Dictionary<string, string?>
         {
             ["SHARED_SECRET"] = "test-only-shared-secret",
-            ["STEP"] = "86400",
-            ["ATOMIC_ALLOWEDWINDOW"] = "0",
             ["MAX_ATTEMPTS"] = "5",
-            ["PENDING_TTL"] = "300",
         };
         if (codeLength is not null)
             settings["CODE_LENGTH"] = codeLength;
         return new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+    }
+
+    private sealed class MutableTimeProvider(DateTimeOffset initialTime) : TimeProvider
+    {
+        private DateTimeOffset currentTime = initialTime;
+
+        public override DateTimeOffset GetUtcNow() => currentTime;
+
+        public void Advance(TimeSpan duration) => currentTime += duration;
     }
 }

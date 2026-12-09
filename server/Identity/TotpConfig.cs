@@ -7,26 +7,17 @@ public sealed class TotpConfig
 {
     private TotpConfig(
         byte[] sharedSecret,
-        int step,
-        int atomicAllowedWindow,
         int codeLength,
-        int maxAttempts,
-        int pendingTtl)
+        int maxAttempts)
     {
         SharedSecret = sharedSecret;
-        Step = step;
-        AtomicAllowedWindow = atomicAllowedWindow;
         CodeLength = codeLength;
         MaxAttempts = maxAttempts;
-        PendingTtl = pendingTtl;
     }
 
     public byte[] SharedSecret { get; }
-    public int Step { get; }
-    public int AtomicAllowedWindow { get; }
     public int CodeLength { get; }
     public int MaxAttempts { get; }
-    public int PendingTtl { get; }
 
     public static TotpConfig Load(IConfiguration configuration)
     {
@@ -36,18 +27,11 @@ public sealed class TotpConfig
 
         var result = new TotpConfig(
             Encoding.UTF8.GetBytes(rawSecret),
-            ReadInt(configuration, "STEP", 30),
-            ReadInt(configuration, "ATOMIC_ALLOWEDWINDOW", 1),
             ReadInt(configuration, "CODE_LENGTH", 6),
-            ReadInt(configuration, "MAX_ATTEMPTS", 5),
-            ReadInt(configuration, "PENDING_TTL", 300));
-        if (result.Step <= 0
-            || result.AtomicAllowedWindow < 0
-            || result.CodeLength != 6
-            || result.MaxAttempts <= 0
-            || result.PendingTtl <= 0)
+            ReadInt(configuration, "MAX_ATTEMPTS", 5));
+        if (result.CodeLength != 6 || result.MaxAttempts <= 0)
         {
-            throw new InvalidOperationException("TOTP configuration values are out of range.");
+            throw new InvalidOperationException("Email verification configuration values are out of range.");
         }
 
         return result;
