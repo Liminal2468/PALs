@@ -944,8 +944,13 @@ main{
 .resource-status[data-status="pending"]{text-transform:capitalize}
 .resource-status[data-status="archived"]{background:var(--bg-tag-blue);color:var(--text-tag-blue);text-transform:capitalize}
 .resource-status[data-status="active"]{background:var(--bg-tag-teal);color:var(--text-tag-teal);text-transform:capitalize}
-.telemetry-bar{background:var(--bg-stat);border-radius:999px;height:8px;min-width:180px;overflow:hidden}
-.telemetry-bar span{background:var(--accent);border-radius:inherit;display:block;height:100%;transition:width .25s ease;width:0}
+.home-section .telemetry-section-header{justify-content:flex-start;gap:18px}
+.telemetry-refresh-control{align-items:center;display:flex;flex:0 0 auto;gap:8px;color:var(--text-secondary);font-size:10px;font-weight:650;letter-spacing:.04em}
+.telemetry-refresh-control select{appearance:none;background:var(--bg-surface);border:1px solid var(--border);border-radius:7px;color:var(--text-primary);cursor:pointer;font:inherit;font-size:11px;min-height:36px;padding:7px 10px}
+.telemetry-refresh-control select:focus-visible{border-color:var(--accent);outline:2px solid color-mix(in srgb,var(--accent) 25%,transparent);outline-offset:1px}
+.telemetry-sparkline{display:block;height:24px;min-width:96px;overflow:visible;width:160px}
+.telemetry-sparkline polyline{fill:none;stroke:var(--accent);stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8}
+.telemetry-sparkline circle{fill:var(--accent-light);stroke:var(--accent);stroke-width:1.4}
 .sr-only{height:1px;margin:-1px;overflow:hidden;position:absolute;width:1px;clip:rect(0,0,0,0)}
 .resource-table{min-width:980px}
 .resource-title,.resource-description{display:block}
@@ -996,14 +1001,16 @@ main{
 .user-profile-link{padding:0;border:0;background:transparent;color:var(--accent);font:inherit;font-weight:650;text-align:left;text-decoration:underline;text-decoration-color:transparent;text-underline-offset:3px;cursor:pointer}
 .user-profile-link:hover{text-decoration-color:currentColor}
 .user-profile-link:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:3px}
-.user-profile-dialog{width:min(900px,calc(100% - 32px));max-height:90vh;padding:0;overflow:auto}
+.app-dialog.user-profile-dialog[open]{box-sizing:border-box;display:grid;grid-template-rows:auto minmax(0,1fr) auto;width:min(900px,calc(100vw - 32px));max-width:calc(100vw - 32px);max-height:min(90vh,760px);max-height:min(90dvh,760px);padding:0;overflow:hidden}
 .user-profile-dialog>.dialog-heading,.user-deletion-dialog>.dialog-heading,.user-email-dialog>.dialog-heading{margin:0;padding:22px 26px 18px;border-bottom:1px solid var(--border)}
+.user-profile-dialog>.dialog-heading>div{min-width:0}
+.user-profile-dialog [data-user-profile-email]{overflow-wrap:anywhere}
 .user-modal-kicker{margin:0 0 7px!important;color:var(--accent)!important;font-size:10px!important;font-weight:750;letter-spacing:.14em;text-transform:uppercase}
 .user-profile-dialog .dialog-heading h2,.user-deletion-dialog .dialog-heading h2,.user-email-dialog .dialog-heading h2{font-size:21px;letter-spacing:-.025em}
 .user-modal-close{display:grid;width:34px;height:34px;flex:0 0 auto;place-items:center;border:1px solid var(--border);border-radius:50%;background:var(--bg-surface);color:var(--text-primary);cursor:pointer;font:inherit;font-size:20px;line-height:1}
 .user-modal-close:hover{border-color:var(--accent);color:var(--accent)}
-.user-profile-sections{display:grid;gap:0}
-.user-profile-section{padding:22px 26px;border-bottom:1px solid var(--border)}
+.user-profile-sections{display:grid;min-width:0;min-height:0;gap:0;overflow-y:auto;overscroll-behavior:contain}
+.user-profile-section{min-width:0;padding:22px 26px;border-bottom:1px solid var(--border)}
 .user-profile-section h3{margin:0 0 16px;color:var(--text-primary);font-size:11px;font-weight:750;letter-spacing:.13em}
 .user-profile-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0}
 .user-profile-facts>div{min-width:0;padding:11px 12px;border:1px solid var(--border);border-radius:9px;background:var(--bg-surface)}
@@ -1012,7 +1019,7 @@ main{
 .user-recent-requests-heading{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:22px 0 9px}
 .user-recent-requests-heading h4{margin:0;color:var(--text-primary);font-size:13px}
 .user-recent-requests-heading span{color:var(--text-secondary);font-size:10px}
-.user-recent-requests-scroll{max-height:270px;overflow:auto;border:1px solid var(--border);border-radius:9px}
+.user-recent-requests-scroll{width:100%;min-width:0;max-width:100%;max-height:min(270px,35vh);overflow:auto;overscroll-behavior:contain;border:1px solid var(--border);border-radius:9px}
 .user-recent-requests-table{min-width:680px}
 .user-recent-requests-table th{position:sticky;top:0;z-index:1;background:var(--bg-surface)}
 .user-recent-requests-table td{max-width:240px;vertical-align:top;white-space:normal;overflow-wrap:anywhere}
@@ -1032,7 +1039,8 @@ main{
 .profile-delete-yes:hover:not(:disabled){border-color:#c62828;background:#c62828}
 .user-restore-button{background:#087e68;border-color:#087e68}
 .user-restore-button:hover{background:#066653}
-.user-profile-footer{position:sticky;bottom:0;display:flex;justify-content:flex-end;gap:9px;padding:14px 26px;background:var(--bg-card);border-top:1px solid var(--border)}
+.user-profile-footer{display:flex;justify-content:flex-end;gap:9px;padding:14px 26px;background:var(--bg-card);border-top:1px solid var(--border)}
+.user-profile-footer button{min-width:88px;min-height:38px;padding:8px 14px}
 .user-deletion-dialog{width:min(520px,calc(100% - 32px));padding:0}
 .user-deletion-step{padding:22px 26px}
 .user-deletion-warning{padding:15px 16px;border:1px solid color-mix(in srgb,#d97706 35%,var(--border));border-left:4px solid #d97706;border-radius:8px;background:color-mix(in srgb,#d97706 7%,var(--bg-surface));color:var(--text-primary);font-size:12px;line-height:1.55}
@@ -1046,11 +1054,14 @@ main{
 .user-email-form .form-status:empty{display:none}
 .user-profile-dialog [hidden],.user-deletion-dialog [hidden],.user-email-dialog [hidden]{display:none!important}
 @media(max-width:640px){
+    .home-section .telemetry-section-header{align-items:flex-start;flex-wrap:wrap;gap:10px}
+    .telemetry-refresh-control{flex-basis:100%}
+    .app-dialog.user-profile-dialog{width:calc(100vw - 24px);max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px)}
     .user-profile-dialog>.dialog-heading,.user-deletion-dialog>.dialog-heading,.user-email-dialog>.dialog-heading{padding:18px 18px 15px}
     .user-profile-section,.user-deletion-step{padding:18px}
     .user-profile-footer{padding:12px 18px}
     .user-profile-facts{grid-template-columns:1fr}
-    .user-profile-footer button{flex:1}
+    .user-profile-footer button{flex:1;min-width:0}
     .user-email-form{padding:18px}
     .user-email-form .user-profile-footer{margin:4px -18px -18px;padding:12px 18px}
 }

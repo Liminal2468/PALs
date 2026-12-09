@@ -21,7 +21,15 @@
         <div data-telemetry-health></div>
     </section>
     <section class="home-section" aria-labelledby="trafficTelemetryTitle">
-        <div class="section-header">
+        <div class="section-header telemetry-section-header">
+            <label class="telemetry-refresh-control">
+                <span>Update every</span>
+                <select data-telemetry-refresh-rate aria-label="Telemetry update interval">
+                    <option value="300">300ms</option>
+                    <option value="1000" selected>1s</option>
+                    <option value="5000">5s</option>
+                </select>
+            </label>
             <div>
                 <h2 class="section-title" id="trafficTelemetryTitle">Request telemetry</h2>
                 <p class="topbar-sub">Rolling 60-second counts. Read/write timings are average Mentos-to-DBSERV response times, not SQL query timings.</p>
