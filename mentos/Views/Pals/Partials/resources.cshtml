@@ -3,89 +3,109 @@
         <div class="topbar-title">Learning resources</div>
         <div class="topbar-sub">Materials shared with the PALs community</div>
     </div>
-    <div class="topbar-actions"><button class="btn-primary" type="button" data-resource-add>Add resource</button></div>
+    <div class="topbar-actions"><button class="btn-ghost" type="button" data-resource-refresh>Refresh resources</button></div>
 </div>
 
-<div class="sub-content">
-    <section class="tutor-intro panel">
-        <div>
-            <p class="page-eyebrow">Study smarter</p>
-            <h1>Community learning library</h1>
-            <p class="page-description">Browse approved links shared by PALs students. Check that a resource is appropriate before opening or sharing it.</p>
-        </div>
-        <div class="tutor-intro-stat"><strong data-resource-count>—</strong><span>resources</span></div>
+<div class="sub-content resource-dashboard" data-resources-page>
+    <section class="stats-row resource-stats" aria-label="Learning resource summary">
+        <article class="stat"><div class="stat-label">Published for everyone</div><div class="stat-val" data-resource-count="community">—</div><div class="stat-delta">Approved community resources</div></article>
+        <article class="stat"><div class="stat-label">Your submissions</div><div class="stat-val" data-resource-count="owned">—</div><div class="stat-delta">Resources you have shared</div></article>
+        <article class="stat"><div class="stat-label">Awaiting review</div><div class="stat-val" data-resource-count="pending">—</div><div class="stat-delta">Your submissions in review</div></article>
+        <article class="stat"><div class="stat-label">Archived</div><div class="stat-val" data-resource-count="archived">—</div><div class="stat-delta">Your archived resources</div></article>
     </section>
 
     <div class="resources-layout">
-        <section class="panel resource-submit-panel" aria-labelledby="resourceSubmitTitle">
-            <div class="panel-heading">
+        <section class="home-section resource-inventory" aria-labelledby="resourceInventoryTitle">
+            <div class="section-header">
                 <div>
-                    <h2 id="resourceSubmitTitle">Your learning shelf</h2>
-                    <p>Share links or upload a file. New resources are reviewed before they appear publicly.</p>
+                    <h2 class="section-title" id="resourceInventoryTitle">Community learning library</h2>
+                    <p class="topbar-sub">Browse approved resources or track the status of your own submissions.</p>
                 </div>
             </div>
-            <button class="btn-primary" type="button" data-resource-add>Post a resource</button>
-        </section>
 
-        <section class="panel resource-library" aria-labelledby="resourceLibraryTitle">
-            <div class="panel-heading">
-                <div>
-                    <h2 id="resourceLibraryTitle">Approved resources</h2>
-                    <p>Search titles and descriptions in the library.</p>
-                </div>
-
-                <dialog class="app-dialog resource-editor-dialog" data-resource-dialog>
-                    <form class="app-form" data-resource-form>
-                        <div class="section-header">
-                            <div><p class="page-eyebrow">Learning library</p><h2 class="section-title" data-resource-dialog-title>Add resource</h2></div>
-                            <button class="btn-ghost" type="button" data-resource-dialog-close aria-label="Close resource editor">Close</button>
-                        </div>
-                        <input type="hidden" name="resourceId">
-                        <label>Resource type
-                            <select name="resourceType">
-                                <option value="auto">Auto-detect</option>
-                                <option value="media">Media</option>
-                                <option value="pdf">PDF</option>
-                                <option value="document">Document</option>
-                                <option value="link">Link</option>
-                            </select>
-                        </label>
-                        <label>Owner<input name="owner" data-resource-owner readonly></label>
-                        <label>Resource name<input name="title" maxlength="180" pattern="[\p{L}\p{N} #_-]+" required autocomplete="off"></label>
-                        <label>Description<textarea name="description" rows="3" maxlength="4000" placeholder="What can students learn from this?"></textarea></label>
-                        <label data-resource-url-field>Resource URL<input name="resourceUrl" type="url" maxlength="1000" placeholder="https://"></label>
-                        <label data-resource-file-field>Upload file (optional, max 50 MB)
-                            <input name="file" type="file" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,.gif,.webp">
-                        </label>
-                        <label>Visibility<select name="visibility"><option value="private">Private</option><option value="public">Public</option></select></label>
-                        <label>Status<select name="status"><option value="active">Active</option><option value="archived">Archived</option></select></label>
-                        <p class="form-status" data-resource-status role="status" aria-live="polite"></p>
-                        <div class="form-actions">
-                            <button class="btn-ghost" type="button" data-resource-dialog-cancel>Cancel</button>
-                            <button class="btn-primary" type="submit" data-resource-save>Post &amp; save</button>
-                        </div>
-                    </form>
-                </dialog>
-
-                <dialog class="app-dialog resource-delete-dialog" data-resource-delete-dialog>
-                    <form class="app-form" data-resource-delete-form>
-                        <h2 class="section-title">Delete resource</h2>
-                        <p data-resource-delete-instruction></p>
-                        <label>Type the resource name to confirm<input name="confirmationName" autocomplete="off" required></label>
-                        <p class="form-status form-status-error" data-resource-delete-status role="status" aria-live="polite"></p>
-                        <div class="form-actions">
-                            <button class="btn-ghost" type="button" data-resource-delete-cancel>Cancel</button>
-                            <button class="btn-primary" type="submit">Delete resource</button>
-                        </div>
-                    </form>
-                </dialog>
+            <div class="resource-toolbar">
+                <label for="resourceSearch">Search
+                    <input id="resourceSearch" type="search" data-resource-search placeholder="Title, description, or type" autocomplete="off">
+                </label>
+                <label for="resourceFilter">Show
+                    <select id="resourceFilter" data-resource-filter>
+                        <option value="all">All resources</option>
+                        <option value="community">Community library</option>
+                        <option value="mine">My submissions</option>
+                        <option value="pending">Awaiting review</option>
+                        <option value="archived">Archived</option>
+                    </select>
+                </label>
+                <button class="btn-primary" type="button" data-resource-add>Post a resource</button>
             </div>
-            <label class="resource-search-label" for="resourceSearch">Search resources</label>
-            <input class="help-search" id="resourceSearch" type="search" data-resource-search placeholder="Try a subject or keyword" autocomplete="off">
+
+            <div class="resource-table-wrap">
+                <table class="resource-table">
+                    <caption class="sr-only">Community learning resources and your submissions</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col">Resource</th>
+                            <th scope="col">Type</th>
+                            <th scope="col">Visibility</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Added</th>
+                            <th scope="col">Source</th>
+                            <th scope="col">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody data-resource-rows aria-live="polite">
+                        <tr><td colspan="7">Loading resources…</td></tr>
+                    </tbody>
+                </table>
+            </div>
             <p class="resource-results" data-resource-results role="status" aria-live="polite">Loading resources…</p>
-            <div class="resource-list" data-resource-list aria-live="polite">
-                <p class="empty-state">Loading resources…</p>
-            </div>
+            <p class="form-status form-status-error resource-error" data-resource-error role="alert" hidden></p>
+
+            <dialog class="app-dialog resource-editor-dialog" data-resource-dialog>
+                <form class="app-form" data-resource-form>
+                    <div class="section-header">
+                        <div><p class="page-eyebrow">Learning library</p><h2 class="section-title" data-resource-dialog-title>Add resource</h2></div>
+                        <button class="btn-ghost" type="button" data-resource-dialog-close aria-label="Close resource editor">Close</button>
+                    </div>
+                    <input type="hidden" name="resourceId">
+                    <label>Resource type
+                        <select name="resourceType">
+                            <option value="auto">Auto-detect</option>
+                            <option value="media">Media</option>
+                            <option value="pdf">PDF</option>
+                            <option value="document">Document</option>
+                            <option value="link">Link</option>
+                        </select>
+                    </label>
+                    <label>Owner<input name="owner" data-resource-owner readonly></label>
+                    <label>Resource name<input name="title" maxlength="180" pattern="[\p{L}\p{N} #_-]+" required autocomplete="off"></label>
+                    <label>Description<textarea name="description" rows="3" maxlength="4000" placeholder="What can students learn from this?"></textarea></label>
+                    <label data-resource-url-field>Resource URL<input name="resourceUrl" type="url" maxlength="1000" placeholder="https://"></label>
+                    <label data-resource-file-field>Upload file (optional, max 50 MB)
+                        <input name="file" type="file" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,.gif,.webp">
+                    </label>
+                    <label>Visibility<select name="visibility"><option value="private">Private</option><option value="public">Public</option></select></label>
+                    <label>Status<select name="status"><option value="active">Active</option><option value="archived">Archived</option></select></label>
+                    <p class="form-status" data-resource-status role="status" aria-live="polite"></p>
+                    <div class="form-actions">
+                        <button class="btn-ghost" type="button" data-resource-dialog-cancel>Cancel</button>
+                        <button class="btn-primary" type="submit" data-resource-save>Post &amp; save</button>
+                    </div>
+                </form>
+            </dialog>
+
+            <dialog class="app-dialog resource-delete-dialog" data-resource-delete-dialog>
+                <form class="app-form" data-resource-delete-form>
+                    <h2 class="section-title">Delete resource</h2>
+                    <p data-resource-delete-instruction></p>
+                    <label>Type the resource name to confirm<input name="confirmationName" autocomplete="off" required></label>
+                    <p class="form-status form-status-error" data-resource-delete-status role="status" aria-live="polite"></p>
+                    <div class="form-actions">
+                        <button class="btn-ghost" type="button" data-resource-delete-cancel>Cancel</button>
+                        <button class="btn-primary" type="submit">Delete resource</button>
+                    </div>
+                </form>
+            </dialog>
         </section>
     </div>
 </div>

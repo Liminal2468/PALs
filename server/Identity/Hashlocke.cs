@@ -26,9 +26,8 @@ public sealed class Hashlocke(
             return;
 
         var roles = await users.GetRolesAsync(user);
-        if (!roles.Any(role => role is "student" or "tutor" or "tutee")
-            || roles.Any(role => role is "admin" or "developer")
-            || !await resetStore.IsPalAccountActiveAsync(user.PalUserId, cancellationToken))
+        if (roles.Any(role => role is "admin" or "developer")
+            || !await resetStore.IsActiveLearnerAccountAsync(user.PalUserId, cancellationToken))
             return;
 
         var token = await users.GeneratePasswordResetTokenAsync(user);
@@ -55,7 +54,7 @@ public sealed class Hashlocke(
             return InvalidResetKey();
 
         var user = await users.FindByIdAsync(userId.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        if (user is null || !await resetStore.IsPalAccountActiveAsync(user.PalUserId, cancellationToken))
+        if (user is null || !await resetStore.IsActiveLearnerAccountAsync(user.PalUserId, cancellationToken))
             return InvalidResetKey();
 
         foreach (var validator in users.PasswordValidators)
@@ -96,16 +95,34 @@ public sealed class PasswordResetStore(IConfiguration configuration)
 {
     private readonly string connectionString = IdentityConnection.Build(configuration);
 
-    public async Task<bool> IsPalAccountActiveAsync(long? palUserId, CancellationToken cancellationToken)
+    public async Task<bool> IsActiveLearnerAccountAsync(long? palUserId, CancellationToken cancellationToken)
     {
         if (palUserId is null) return false;
         await using var connection = new MySqlConnection(connectionString);
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT account_status FROM users WHERE id = @user LIMIT 1";
+        command.CommandText = """
+            SELECT EXISTS (
+                SELECT 1
+                FROM users AS pal_user
+                INNER JOIN user_roles AS pal_user_role ON pal_user_role.user_id = pal_user.id
+                INNER JOIN roles AS pal_role ON pal_role.id = pal_user_role.role_id
+                WHERE pal_user.id = @user
+                  AND pal_user.account_status = 'active'
+                  AND pal_role.role_key IN ('student', 'tutor', 'tutee')
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM user_roles AS privileged_user_role
+                      INNER JOIN roles AS privileged_role ON privileged_role.id = privileged_user_role.role_id
+                      WHERE privileged_user_role.user_id = pal_user.id
+                        AND privileged_role.role_key IN ('admin', 'developer')
+                  )
+            )
+            """;
         command.Parameters.AddWithValue("@user", palUserId.Value);
-        var status = await command.ExecuteScalarAsync(cancellationToken);
-        return status is string value && value.Equals("active", StringComparison.OrdinalIgnoreCase);
+        var isActiveLearner = await command.ExecuteScalarAsync(cancellationToken);
+        return isActiveLearner is not null
+            && Convert.ToBoolean(isActiveLearner, System.Globalization.CultureInfo.InvariantCulture);
     }
 
     public async Task ReplaceAsync(

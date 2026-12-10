@@ -826,135 +826,227 @@
     }
 
     function renderResources(items) {
-        const list = document.querySelector('[data-resource-list]');
-        if (!list) return;
-        const cards = items.map(item => {
-            const url = safeResourceUrl(item.resource_url);
-            const card = document.createElement('article');
-            card.className = 'resource-card';
-            const isOwner = currentAccount?.id != null && String(item.owner_user_id) === String(currentAccount.id);
-            card.dataset.resourceId = String(item.id);
-            const title = document.createElement('h3');
-            if (item.downloadable) {
-                const link = document.createElement('a');
-                link.href = `/api/v1/resources/${encodeURIComponent(item.id)}/file`;
-                link.textContent = item.title || 'Untitled resource';
-                link.setAttribute('download', '');
-                title.append(link);
-            } else if (url) {
-                const link = document.createElement('a');
-                link.href = url;
-                link.target = '_blank';
-                link.rel = 'noopener noreferrer';
-                link.textContent = item.title || 'Untitled resource';
-                title.append(link);
-            } else {
-                title.textContent = `${item.title || 'Untitled resource'} (link unavailable)`;
-            }
-            card.append(title);
-            if (item.description) {
-                const description = document.createElement('p');
-                description.textContent = item.description;
-                card.append(description);
-            }
-            const meta = document.createElement('div');
-            meta.className = 'resource-card-meta';
-            const type = document.createElement('span');
-            type.textContent = item.resource_type || 'link';
-            const visibility = document.createElement('span');
-            visibility.textContent = item.visibility === 'community' ? 'public' : item.visibility || 'private';
-            const lifecycle = document.createElement('span');
-            lifecycle.className = 'resource-card-status';
-            lifecycle.textContent = item.status || 'active';
-            const moderation = document.createElement('span');
-            moderation.className = 'resource-card-status';
-            moderation.textContent = item.moderation_status || 'pending';
-            meta.append(type, visibility, lifecycle, moderation);
-            card.append(meta);
+        const page = document.querySelector('[data-resources-page]');
+        const tableBody = page?.querySelector('[data-resource-rows]');
+        if (!page || !tableBody) return;
+        const search = page.querySelector('[data-resource-search]');
+        const filterControl = page.querySelector('[data-resource-filter]');
+        const results = page.querySelector('[data-resource-results]');
+        const errorMessage = page.querySelector('[data-resource-error]');
+        const isOwner = item => currentAccount?.id != null
+            && String(item.owner_user_id) === String(currentAccount.id);
+        const ownedItems = items.filter(isOwner);
+        const counts = {
+            community: items.filter(item =>
+                item.visibility === 'community'
+                && item.status === 'active'
+                && item.moderation_status === 'visible').length,
+            owned: ownedItems.length,
+            pending: ownedItems.filter(item => item.moderation_status === 'pending').length,
+            archived: ownedItems.filter(item => item.status === 'archived').length,
+        };
+        Object.entries(counts).forEach(([key, count]) => {
+            const target = page.querySelector(`[data-resource-count="${key}"]`);
+            if (target) target.textContent = count.toLocaleString();
+        });
 
-            if (isOwner) {
-                const actions = document.createElement('details');
-                actions.className = 'resource-actions';
-                actions.addEventListener('contextmenu', event => {
-                    event.preventDefault();
-                    actions.open = true;
-                });
-                const summary = document.createElement('summary');
-                summary.textContent = 'Actions';
-                const menu = document.createElement('div');
-                menu.className = 'resource-action-menu';
-                const addAction = (label, callback) => {
-                    const button = document.createElement('button');
-                    button.type = 'button';
-                    button.textContent = label;
-                    button.addEventListener('click', () => {
-                        actions.open = false;
-                        callback();
-                    });
-                    menu.append(button);
-                };
-                addAction(item.status === 'archived' ? 'Restore' : 'Archive', async () => {
-                    try {
-                        await api(`/resources/${encodeURIComponent(item.id)}/status`, {
-                            method: 'PATCH',
-                            body: JSON.stringify({ status: item.status === 'archived' ? 'active' : 'archived' })
-                        });
-                        await loadResources();
-                    } catch (error) {
-                        status(document.querySelector('[data-resource-results]'), error.message, true);
-                    }
-                });
-                addAction('Edit', () => openResourceEditor(item));
-                addAction('Delete', () => openResourceDelete(item));
+        const selectedItems = () => {
+            const query = search?.value.trim().toLocaleLowerCase() || '';
+            const filter = filterControl?.value || 'all';
+            return items.filter(item => {
+                const owned = isOwner(item);
+                const matchesFilter = filter === 'all'
+                    || (filter === 'community'
+                        && item.visibility === 'community'
+                        && item.status === 'active'
+                        && item.moderation_status === 'visible')
+                    || (filter === 'mine' && owned)
+                    || (filter === 'pending' && owned && item.moderation_status === 'pending')
+                    || (filter === 'archived' && owned && item.status === 'archived');
+                const searchable = [
+                    item.title,
+                    item.description,
+                    item.resource_type,
+                    item.visibility,
+                    item.status,
+                    item.moderation_status,
+                ].filter(value => typeof value === 'string').join(' ').toLocaleLowerCase();
+                return matchesFilter && searchable.includes(query);
+            });
+        };
+
+        const renderRows = () => {
+            const filtered = selectedItems();
+            tableBody.replaceChildren();
+            if (filtered.length === 0) {
+                const row = document.createElement('tr');
+                const cell = document.createElement('td');
+                cell.colSpan = 7;
+                cell.className = 'resource-empty-cell';
+                cell.textContent = items.length === 0
+                    ? 'No resources are available yet. Post one to start your learning shelf.'
+                    : 'No resources match this search or filter.';
+                row.append(cell);
+                tableBody.append(row);
+            }
+
+            for (const item of filtered) {
+                const owned = isOwner(item);
+                const row = document.createElement('tr');
+                const resourceCell = document.createElement('td');
+                const title = document.createElement('strong');
+                const description = document.createElement('span');
+                title.className = 'resource-title';
+                title.textContent = item.title || 'Untitled resource';
+                description.className = 'resource-description';
+                description.textContent = item.description || 'No description';
+                resourceCell.append(title, description);
+
+                const typeCell = document.createElement('td');
+                typeCell.textContent = item.resource_type || 'link';
+                const visibilityCell = document.createElement('td');
+                const visibility = document.createElement('span');
+                visibility.className = 'resource-status-pill';
+                visibility.dataset.status = item.visibility === 'community' ? 'community' : 'private';
+                visibility.textContent = item.visibility === 'community' ? 'Community' : 'Private';
+                visibilityCell.append(visibility);
+
+                const statusCell = document.createElement('td');
+                const resourceStatus = document.createElement('span');
+                let statusLabel;
+                let statusKey;
+                if (item.status === 'archived') {
+                    statusLabel = 'Archived';
+                    statusKey = 'archived';
+                } else if (item.moderation_status === 'pending') {
+                    statusLabel = 'Awaiting review';
+                    statusKey = 'pending';
+                } else if (item.moderation_status === 'flagged') {
+                    statusLabel = 'Flagged';
+                    statusKey = 'flagged';
+                } else if (item.moderation_status === 'removed') {
+                    statusLabel = 'Removed';
+                    statusKey = 'removed';
+                } else if (item.visibility === 'community') {
+                    statusLabel = 'Published';
+                    statusKey = 'visible';
+                } else {
+                    statusLabel = 'Private';
+                    statusKey = 'private';
+                }
+                resourceStatus.className = 'resource-status-pill';
+                resourceStatus.dataset.status = statusKey;
+                resourceStatus.textContent = statusLabel;
+                statusCell.append(resourceStatus);
+
+                const addedCell = document.createElement('td');
+                const addedDate = new Date(item.created_at);
+                addedCell.textContent = Number.isNaN(addedDate.getTime())
+                    ? '—'
+                    : addedDate.toLocaleDateString();
+
+                const sourceCell = document.createElement('td');
+                const sourceUrl = safeResourceUrl(item.resource_url);
                 if (item.downloadable) {
                     const download = document.createElement('a');
                     download.href = `/api/v1/resources/${encodeURIComponent(item.id)}/file`;
                     download.setAttribute('download', '');
                     download.textContent = 'Download';
-                    menu.append(download);
+                    sourceCell.append(download);
+                } else if (sourceUrl) {
+                    const link = document.createElement('a');
+                    link.href = sourceUrl;
+                    link.target = '_blank';
+                    link.rel = 'noopener noreferrer';
+                    link.textContent = 'Open link';
+                    sourceCell.append(link);
+                } else {
+                    sourceCell.textContent = 'Unavailable';
                 }
-                actions.append(summary, menu);
-                card.append(actions);
-                card.addEventListener('contextmenu', event => {
-                    if (event.target.closest('a,button,summary')) return;
-                    event.preventDefault();
-                    actions.open = true;
-                });
+
+                const actionsCell = document.createElement('td');
+                if (owned) {
+                    const actions = document.createElement('details');
+                    actions.className = 'resource-actions';
+                    const summary = document.createElement('summary');
+                    summary.textContent = 'Actions';
+                    const menu = document.createElement('div');
+                    menu.className = 'resource-action-menu';
+                    const addAction = (label, callback) => {
+                        const button = document.createElement('button');
+                        button.type = 'button';
+                        button.textContent = label;
+                        button.addEventListener('click', () => {
+                            actions.open = false;
+                            callback();
+                        });
+                        menu.append(button);
+                    };
+                    addAction(item.status === 'archived' ? 'Restore' : 'Archive', async () => {
+                        try {
+                            await api(`/resources/${encodeURIComponent(item.id)}/status`, {
+                                method: 'PATCH',
+                                body: JSON.stringify({ status: item.status === 'archived' ? 'active' : 'archived' })
+                            });
+                            await loadResources();
+                        } catch (error) {
+                            status(errorMessage, error.message, true);
+                            if (errorMessage) errorMessage.hidden = false;
+                        }
+                    });
+                    addAction('Edit', () => openResourceEditor(item));
+                    addAction('Delete', () => openResourceDelete(item));
+                    actions.append(summary, menu);
+                    actionsCell.append(actions);
+                } else {
+                    actionsCell.textContent = '—';
+                }
+
+                row.append(resourceCell, typeCell, visibilityCell, statusCell, addedCell, sourceCell, actionsCell);
+                tableBody.append(row);
             }
-            return card;
-        });
-        list.replaceChildren(...cards);
-        const count = document.querySelector('[data-resource-count]');
-        if (count) count.textContent = String(items.length);
-        const search = document.querySelector('[data-resource-search]');
-        const results = document.querySelector('[data-resource-results]');
-        const filter = () => {
-            const query = search?.value.trim().toLocaleLowerCase() || '';
-            let visible = 0;
-            cards.forEach(card => {
-                card.hidden = query.length > 0 && !card.textContent.toLocaleLowerCase().includes(query);
-                if (!card.hidden) visible++;
-            });
-            let empty = list.querySelector('[data-resource-empty]');
-            if (!empty) {
-                empty = document.createElement('p');
-                empty.className = 'empty-state';
-                empty.dataset.resourceEmpty = '';
-                list.append(empty);
-            }
-            empty.hidden = visible > 0;
-            empty.textContent = items.length
-                ? 'No resources match your search.'
-                : 'No public resources are available yet. Add one to start your learning shelf.';
-            if (results) results.textContent = `Showing ${visible} of ${items.length} resources`;
+
+            if (results) results.textContent = `Showing ${filtered.length} of ${items.length} resources`;
+            if (errorMessage) errorMessage.hidden = true;
         };
-        search?.addEventListener('input', filter);
-        filter();
+
+        if (search) search.oninput = renderRows;
+        if (filterControl) filterControl.onchange = renderRows;
+        renderRows();
     }
 
     async function loadResources() {
-        const response = await api('/resources');
-        renderResources(response.items || []);
+        const page = document.querySelector('[data-resources-page]');
+        const tableBody = page?.querySelector('[data-resource-rows]');
+        const results = page?.querySelector('[data-resource-results]');
+        const errorMessage = page?.querySelector('[data-resource-error]');
+        const refresh = document.querySelector('[data-resource-refresh]');
+        if (!page || !tableBody) return;
+
+        if (refresh) refresh.disabled = true;
+        if (errorMessage) errorMessage.hidden = true;
+        if (results) status(results, 'Loading resources…');
+        try {
+            const response = await api('/resources');
+            if (!Array.isArray(response.items)) throw new Error('The resource response was invalid.');
+            renderResources(response.items);
+        } catch (error) {
+            const row = document.createElement('tr');
+            const cell = document.createElement('td');
+            cell.colSpan = 7;
+            cell.className = 'resource-empty-cell';
+            cell.textContent = 'The resource library is temporarily unavailable.';
+            row.append(cell);
+            tableBody.replaceChildren(row);
+            status(results, 'Resources could not be loaded.', true);
+            if (errorMessage) {
+                errorMessage.textContent = `Unable to load resources: ${error.message}`;
+                errorMessage.hidden = false;
+            }
+            console.error('Unable to load resources:', error);
+        } finally {
+            if (refresh) refresh.disabled = false;
+        }
     }
 
     function openResourceEditor(resource = null) {
@@ -1385,12 +1477,16 @@
             }
 
             async function initializeResourcesPage() {
-                await loadResources();
-                const dialog = document.querySelector('[data-resource-dialog]');
+                const page = document.querySelector('[data-resources-page]');
+                if (!page) return;
+                const dialog = page.querySelector('[data-resource-dialog]');
                 const form = dialog?.querySelector('[data-resource-form]');
-                const deleteDialog = document.querySelector('[data-resource-delete-dialog]');
+                const deleteDialog = page.querySelector('[data-resource-delete-dialog]');
                 document.querySelectorAll('[data-resource-add]').forEach(button => {
                     button.addEventListener('click', () => openResourceEditor());
+                });
+                document.querySelector('[data-resource-refresh]')?.addEventListener('click', () => {
+                    void loadResources();
                 });
                 dialog?.querySelectorAll('[data-resource-dialog-close], [data-resource-dialog-cancel]').forEach(button => {
                     button.addEventListener('click', () => dialog.close());
@@ -1399,6 +1495,7 @@
                 form?.addEventListener('submit', event => {
                     event.preventDefault();
                 });
+                await loadResources();
             }
             if (pageUrl === 'analytics') await renderAnalytics();
             if (pageUrl === 'settings') {
@@ -1413,8 +1510,11 @@
             if (pageUrl === 'settings') status(document.querySelector('[data-settings-status]'), error.message, true);
             if (pageUrl === 'resources') {
                 status(document.querySelector('[data-resource-results]'), 'Resources could not be loaded. Please try again later.', true);
-                const list = document.querySelector('[data-resource-list]');
-                if (list) list.textContent = 'The resource library is temporarily unavailable.';
+                const errorMessage = document.querySelector('[data-resource-error]');
+                if (errorMessage) {
+                    errorMessage.textContent = 'The resource library is temporarily unavailable. Please try again later.';
+                    errorMessage.hidden = false;
+                }
             }
             if (pageUrl === 'feedback') status(document.querySelector('[data-feedback-empty]'), 'Community feedback is unavailable right now.', true);
             if (pageUrl === 'sessions') {

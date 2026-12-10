@@ -1035,12 +1035,16 @@ main{
 .user-control-note{margin:8px 0 14px;color:var(--text-secondary);font-size:11px;line-height:1.5}
 .user-control-buttons{display:flex;flex-wrap:wrap;gap:9px}
 .user-control-buttons button:disabled,.user-profile-footer button:disabled,.user-deletion-actions button:disabled{cursor:not-allowed;opacity:.55}
-.profile-delete-yes{min-height:36px;padding:8px 12px;border:1px solid #737b86;border-radius:7px;background:#737b86;color:#fff;cursor:pointer;font:inherit;font-size:11px;font-weight:700;transition:background .15s ease,border-color .15s ease}
+.user-control-buttons>button,.user-profile-footer>button{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:8px 14px;border-radius:8px;font:inherit;font-size:12px;font-weight:650;line-height:1.2}
+.user-control-buttons>.btn-ghost,.user-profile-footer>.btn-ghost{border:1px solid var(--btn-ghost-border);background:var(--bg-surface);color:var(--text-primary);transition:background .15s ease,border-color .15s ease,color .15s ease}
+.user-control-buttons>.btn-ghost:hover:not(:disabled),.user-profile-footer>.btn-ghost:hover:not(:disabled){border-color:var(--accent);background:var(--bg-chip-active);color:var(--text-primary)}
+.user-control-buttons>button:focus-visible,.user-profile-footer>button:focus-visible{outline:2px solid color-mix(in srgb,var(--accent) 45%,transparent);outline-offset:2px}
+.profile-delete-yes{min-height:38px;padding:8px 14px;border:1px solid #a4262c;border-radius:8px;background:#a4262c;color:#fff;cursor:pointer;font:inherit;font-size:12px;font-weight:650;transition:background .15s ease,border-color .15s ease}
 .profile-delete-yes:hover:not(:disabled){border-color:#c62828;background:#c62828}
 .user-restore-button{background:#087e68;border-color:#087e68}
 .user-restore-button:hover{background:#066653}
 .user-profile-footer{display:flex;justify-content:flex-end;gap:9px;padding:14px 26px;background:var(--bg-card);border-top:1px solid var(--border)}
-.user-profile-footer button{min-width:88px;min-height:38px;padding:8px 14px}
+.user-profile-footer button{min-width:88px}
 .user-deletion-dialog{width:min(520px,calc(100% - 32px));padding:0}
 .user-deletion-step{padding:22px 26px}
 .user-deletion-warning{padding:15px 16px;border:1px solid color-mix(in srgb,#d97706 35%,var(--border));border-left:4px solid #d97706;border-radius:8px;background:color-mix(in srgb,#d97706 7%,var(--bg-surface));color:var(--text-primary);font-size:12px;line-height:1.55}
