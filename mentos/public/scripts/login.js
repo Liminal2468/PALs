@@ -173,22 +173,25 @@ function setLoginView(view) {
 
 // LOG4: Request and manage student email/PIN verification attempts.
 function startResendCountdown() {
-    if (resendTimer) clearInterval(resendTimer);
-    let remaining = 30;
-    verifyResend.disabled = true;
-    verifyResend.textContent = `Resend code in ${remaining} seconds`;
-    verifyResendStatus.textContent = "";
-    resendTimer = setInterval(() => {
-        remaining -= 1;
-        if (remaining <= 0) {
-            clearInterval(resendTimer);
-            resendTimer = null;
-            verifyResend.disabled = false;
-            verifyResend.textContent = "Resend code";
-            return;
-        }
-        verifyResend.textContent = `Resend code in ${remaining} ${remaining === 1 ? "second" : "seconds"}`;
-    }, 1000);
+    // Disabled timer as for suggestion
+    // if (resendTimer) clearInterval(resendTimer);
+    // let remaining = 30;
+    // verifyResend.disabled = true;
+    // verifyResend.textContent = `Resend code in ${remaining} seconds`;
+    // resendTimer = setInterval(() => {
+    //     remaining -= 1;
+    //     if (remaining <= 0) {
+    //         clearInterval(resendTimer);
+    //         resendTimer = null;
+    //         verifyResend.disabled = false;
+    //         verifyResend.textContent = "Resend code";
+    //         return;
+    //     }
+    //     verifyResend.textContent = `Resend code in ${remaining} ${remaining === 1 ? "second" : "seconds"}`;
+    // }, 1000);
+    verifyResend.disabled = false;
+    verifyResend.textContent = "Resend code";
+    verifyResendStatus.textContent = "Code has been sent, valid for 60s";
 }
 
 function stopResendCountdown() {
@@ -425,7 +428,7 @@ verifyResend.addEventListener("click", async () => {
         configureVerificationAttempt(body, verificationEmail);
         verifyCode.value = "";
         document.getElementById("verifyCodeError").textContent = "";
-        verifyResendStatus.textContent = "A new code was sent to your school email.";
+        verifyResendStatus.textContent = "Code has been sent, valid for 60s";
         verifyCode.focus();
     } catch (error) {
         startResendCountdown();
