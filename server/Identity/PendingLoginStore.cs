@@ -30,7 +30,7 @@ public sealed record PendingLoginVerification(
 public sealed class PendingLoginStore
 {
     private const int CodeLifetimeSeconds = 60;
-    private const int ReplayCooldownSeconds = 30;
+    private const int ReplayCooldownSeconds = 60;
     private const int MaximumPendingAttempts = 10_000;
     private readonly TotpConfig config;
     private readonly TimeProvider timeProvider;
