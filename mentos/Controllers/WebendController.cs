@@ -500,7 +500,10 @@ public abstract class WebendController : ControllerBase
             var dummy =
                 account.TryGetProperty("dummy", out var dummyValue)
                 && dummyValue.ValueKind == JsonValueKind.True;
-            return Ok(new { authenticated = true, account = account.Clone(), passwordSetupRequired, dummy });
+            var newAccountCreated =
+                document.RootElement.TryGetProperty("newAccountCreated", out var newAccountValue)
+                && newAccountValue.ValueKind == JsonValueKind.True;
+            return Ok(new { authenticated = true, account = account.Clone(), passwordSetupRequired, dummy, newAccountCreated });
         }
         catch (JsonException)
         {

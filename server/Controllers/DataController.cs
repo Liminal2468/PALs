@@ -180,7 +180,8 @@ public sealed class DataController : ControllerBase
             return StatusCode(StatusCodes.Status403Forbidden, Error("account_unavailable", "This account cannot sign in. Contact PALs support if you believe this is a mistake."));
 
         var user = await store.FindUserAsync(verification.Email, cancellationToken);
-        if (user is null)
+        var newAccountCreated = user is null;
+        if (newAccountCreated)
         {
             try
             {
@@ -201,6 +202,7 @@ public sealed class DataController : ControllerBase
         {
             sessionKey,
             account = new { email = user.Email, role = user.Role, status = user.Status },
+            newAccountCreated,
             passwordSetupRequired,
         });
     }

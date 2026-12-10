@@ -475,6 +475,16 @@ verifyForm.addEventListener("submit", async (event) => {
             }
             throw new Error(body?.error?.message || "Verification failed.");
         }
+        if (body.newAccountCreated === true) {
+            try {
+                sessionStorage.setItem(
+                    "pals:new-account-onboarding-email",
+                    String(body.account?.email || userEmail.value).trim().toLowerCase()
+                );
+            } catch (error) {
+                console.error("Unable to stage the one-time new-account onboarding handoff:", error);
+            }
+        }
         stopResendCountdown();
         verifyDialog.close();
         if (body.passwordSetupRequired) {

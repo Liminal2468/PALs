@@ -44,8 +44,32 @@
     };
     const initials = name => String(name || '').trim().split(/\s+/).slice(0, 2).map(part => part[0] || '').join('').toUpperCase();
     let currentAccount = null;
+    let profileOnboardingPromise = null;
+    let profileOnboardingShownFor = null;
     let activeAnalyticsPage = null;
     let activeAnalyticsPageStartedAt = 0;
+
+    async function loadProfileOnboarding() {
+        const host = document.querySelector('[data-profile-onboarding-host]');
+        if (!host) throw new Error('The profile onboarding form is unavailable.');
+        if (host.querySelector('[data-profile-onboarding-dialog]')) return;
+        if (!profileOnboardingPromise) {
+            profileOnboardingPromise = fetch('/components/usrprefs/modal.onboarding.html?v=profile-onboarding-component-v1', { cache: 'no-store' })
+                .then(async response => {
+                    if (!response.ok) throw new Error('The profile onboarding form could not be loaded.');
+                    const markup = await response.text();
+                    host.innerHTML = markup;
+                    if (!host.querySelector('[data-profile-onboarding-dialog]')) {
+                        throw new Error('The profile onboarding form is invalid.');
+                    }
+                })
+                .catch(error => {
+                    profileOnboardingPromise = null;
+                    throw error;
+                });
+        }
+        await profileOnboardingPromise;
+    }
 
     function hydrateTutorFavorites(list) {
         const favoriteStatus = document.querySelector('[data-tutor-favorite-status]');
@@ -113,9 +137,19 @@
 
     async function hydrateAccount() {
         try {
+            await loadProfileOnboarding();
             const body = await api('/me');
             const account = body.account || body;
             currentAccount = account;
+            let newAccountOnboardingEmail = null;
+            try {
+                newAccountOnboardingEmail = sessionStorage.getItem('pals:new-account-onboarding-email');
+                if (newAccountOnboardingEmail !== null) {
+                    sessionStorage.removeItem('pals:new-account-onboarding-email');
+                }
+            } catch (error) {
+                console.error('Unable to read the new-account onboarding handoff:', error);
+            }
             const isDummy = account.dummy === true || account.is_dummy === true || account.isDummy === true;
             document.querySelectorAll('[data-dummy-badge]').forEach(node => { node.hidden = !isDummy; });
             const firstName = account.first_name || account.firstName || '';
@@ -185,7 +219,10 @@
             const onboardingDialog = document.querySelector('[data-profile-onboarding-dialog]');
             const onboardingForm = onboardingDialog?.querySelector('[data-profile-onboarding]');
             const isProfileComplete = account.profile_complete === true || account.profileComplete === true;
-            if (onboardingForm && !isProfileComplete) {
+            const onboardingEmail = String(account.email || '').trim().toLowerCase();
+            const isNewAccount = onboardingEmail !== '' && newAccountOnboardingEmail === onboardingEmail;
+            if (onboardingForm && !isProfileComplete && (isNewAccount || profileOnboardingShownFor === onboardingEmail)) {
+                profileOnboardingShownFor = onboardingEmail;
                 if (!onboardingDialog.dataset.escapeBlocked) {
                     onboardingDialog.addEventListener('cancel', event => event.preventDefault());
                     onboardingDialog.dataset.escapeBlocked = 'true';
@@ -193,14 +230,32 @@
                 onboardingForm.elements.firstName.value = firstName;
                 onboardingForm.elements.middleInitial.value = middleInitial;
                 onboardingForm.elements.lastName.value = lastName;
+                onboardingForm.elements.email.value = account.email || '';
+                onboardingForm.elements.schoolId.value = account.school_id || account.schoolId || 'Not assigned';
                 onboardingForm.elements.section.value = account.section || '';
                 onboardingForm.elements.grade.value = gradeValue;
                 onboardingForm.elements.bio.value = account.bio || '';
                 const selectedSubjects = Array.isArray(account.subjects) ? account.subjects : [];
-                [...onboardingForm.elements.subjects.options].forEach(option => { option.selected = selectedSubjects.includes(option.value); });
+                const subjectGroup = onboardingForm.querySelector('.profile-onboarding-interests');
+                if (subjectGroup) {
+                    const knownSubjects = new Set([...subjectGroup.querySelectorAll('[name="subjects"]')].map(input => input.value));
+                    selectedSubjects.filter(subject => !knownSubjects.has(subject)).forEach(subject => {
+                        const label = document.createElement('label');
+                        const input = document.createElement('input');
+                        input.type = 'checkbox';
+                        input.name = 'subjects';
+                        input.value = subject;
+                        label.append(input, document.createTextNode(` ${subject}`));
+                        subjectGroup.insertBefore(label, subjectGroup.querySelector('#profileOnboardingInterestsHelp'));
+                    });
+                }
+                onboardingForm.querySelectorAll('[name="subjects"]').forEach(input => { input.checked = selectedSubjects.includes(input.value); });
                 if (!onboardingDialog.open) onboardingDialog.showModal();
-            } else if (onboardingDialog?.open) {
-                onboardingDialog.close();
+            } else {
+                if (onboardingDialog?.open) onboardingDialog.close();
+                if (isProfileComplete || profileOnboardingShownFor !== onboardingEmail) {
+                    profileOnboardingShownFor = null;
+                }
             }
             return account;
         } catch (error) {
@@ -1541,7 +1596,7 @@
             event.preventDefault();
             event.stopImmediatePropagation();
             const data = new FormData(form);
-            const subjects = [...form.elements.subjects.selectedOptions].map(option => option.value);
+            const subjects = [...form.querySelectorAll('[name="subjects"]:checked')].map(input => input.value);
             const submit = form.querySelector('[data-profile-onboarding-submit]');
             const formStatus = form.querySelector('[data-profile-onboarding-status]');
             if (subjects.length === 0) {

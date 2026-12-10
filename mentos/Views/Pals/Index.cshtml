@@ -3,7 +3,7 @@
     ViewData["Description"] = "PALs peer-assisted learning dashboard.";
     ViewData["Stylesheet"] = "/styles/pals.css?v=resources-inventory-v1";
     ViewData["PageType"] = "pals";
-    ViewData["Scripts"] = new[] { "/scripts/markdown.js?v=markdown-safe-v1", "/scripts/pals.js?v=dev-chat-resources-reports-v1", "/scripts/messages.js?v=announcement-post-match-v1", "/scripts/live.js?v=resources-inventory-v1" };
+    ViewData["Scripts"] = new[] { "/scripts/markdown.js?v=markdown-safe-v1", "/scripts/pals.js?v=dev-chat-resources-reports-v1", "/scripts/messages.js?v=announcement-post-match-v1", "/scripts/live.js?v=profile-onboarding-component-v1" };
 }
 
     <!--container for theme-->
@@ -125,48 +125,7 @@
     </main>
 </div>
 
-<dialog class="app-dialog profile-onboarding-dialog" data-profile-onboarding-dialog aria-labelledby="profileOnboardingTitle" aria-describedby="profileOnboardingDescription">
-    <form class="app-form profile-onboarding-form" data-profile-onboarding>
-        <div class="dialog-heading">
-            <div>
-                <p class="page-eyebrow">One-time setup</p>
-                <h2 id="profileOnboardingTitle">Set up your learning profile</h2>
-                <p id="profileOnboardingDescription">A few details help classmates find the right peer-learning match. Complete this before continuing.</p>
-            </div>
-        </div>
-        <div class="profile-onboarding-grid">
-            <label>First name<input name="firstName" maxlength="80" autocomplete="given-name" required></label>
-            <label>Middle initial <span class="field-help">(optional)</span><input name="middleInitial" maxlength="1" autocomplete="additional-name"></label>
-            <label>Last name<input name="lastName" maxlength="80" autocomplete="family-name" required></label>
-            <label>Section<input name="section" maxlength="40" placeholder="e.g. ICT 12-A" required></label>
-            <label>Grade
-                <select name="grade" required>
-                    <option value="">Choose your level</option>
-                    <option value="10">Grade 10</option>
-                    <option value="11">Grade 11</option>
-                    <option value="12">Grade 12</option>
-                    <option value="College">College</option>
-                </select>
-            </label>
-            <label class="profile-onboarding-about">About <span class="field-help">(optional)</span>
-                <textarea name="bio" maxlength="300" rows="3" placeholder="Share a little about your learning goals."></textarea>
-            </label>
-            <label class="profile-onboarding-interests">Learning interests
-                <select name="subjects" multiple size="5" required aria-describedby="profileOnboardingInterestsHelp">
-                    <option>Programming</option>
-                    <option>Mathematics</option>
-                    <option>Science</option>
-                    <option>Research</option>
-                    <option>Self improvement</option>
-                </select>
-                <span class="field-help" id="profileOnboardingInterestsHelp">Select one or more subjects. Use Ctrl (Windows/Linux) or Command (Mac) to select several.</span>
-            </label>
-        </div>
-        <div class="profile-role-lock" aria-label="Fixed roles">Your PALs roles <strong>Tutor + tutee</strong><span>Both roles are enabled for peer-assisted learning.</span></div>
-        <p class="form-status" data-profile-onboarding-status role="status" aria-live="polite"></p>
-        <button class="btn-primary" type="submit" data-profile-onboarding-submit>Save profile and continue</button>
-    </form>
-</dialog>
+<div data-profile-onboarding-host></div>
 
 <dialog class="app-dialog user-report-dialog" data-user-report-dialog aria-labelledby="userReportTitle">
     <form class="app-form" data-user-report-form>
