@@ -1,14 +1,14 @@
 # Validation Test Log
 
-## Current production topology — 2026-12-09
+## Current production topology — 2026-12-11
 
 - Mentos runs on `root@pals` at
-  `/opt/pals/mentos/releases/20261209T045552Z`; DBSERV runs on `root@dbpals`
-  at `/opt/server/releases/20261209T135245Z`.
+  `/opt/pals/mentos/releases/20261211T100117Z`; DBSERV runs on `root@dbpals`
+  at `/opt/server/releases/20261211T092745Z-learning-request-claim`.
 - Mentos points to DBSERV on dbpals over tailnet-only HTTPS.
-- The active DBSERV database is `palsys_live_20261204T152444Z`; the previous
-  `palsys_stage_20261204` and empty `palsys` schemas are retained. Schema v18
-  is applied. apmain's DBSERV remains separate and is not used by Mentos.
+- The active DBSERV database is `palsys_live_20261204T152444Z`; schema v19 is
+  applied. The previous `palsys_stage_20261204` and empty `palsys` schemas are
+  retained. apmain's DBSERV remains separate and is not used by Mentos.
 
 ## Initial review — 2026-12-03
 
@@ -109,6 +109,7 @@
 | D-54 | PASS — IDENTITY SECURITY UPDATES AND 60-SECOND REPLAY COOLDOWN DEPLOYED | Server tests passed 151/151. Deployed DBSERV `/opt/server/releases/20261210T091500Z-identity-patches`; `pals.service` is active and `/db/health` is ready. `Palsys.Server.dll`, `Microsoft.AspNetCore.Identity.EntityFrameworkCore.dll`, and `Microsoft.Extensions.Identity.Core.dll` match the local publish hashes. No database/schema or account changes were made. | 2026-12-10 | Production |
 | D-55 | PASS — ADMIN RAZOR CONVERSION DEPLOYED; HOST LOAD OBSERVED | Deployed Mentos only as `/opt/pals/mentos/releases/20261211T021835Z`; service and health checks are ready. Public admin login/assets return HTTP 200; dashboard routes preserve the developer-session redirect. Both hosts are `t3.micro` (2 vCPU, ~0.9 GiB RAM, no swap). During passive 20-second observation, PALs used ~78 MiB service memory and had 4–5 established service sockets; dbpals had 1 MariaDB connection, 8 maximum used DB connections since its counters reset, and ~163–171 MiB available RAM. Aggregate interface traffic was low during the sample. This is not a load test and does not establish maximum throughput or concurrent-user capacity. No database, account, or user data changes. | 2026-12-11 | Production |
 | D-56 | PASS — PERSISTENT FEEDBACK DOWN-VOTES DEPLOYED | Server tests passed 151/151; DBSERV and Mentos production publishes succeeded. Backed up the active database to `/var/backups/palsys/pre-v19-feedback-downvotes-20261211T064500Z.sql.gz` (mode 600, 255,018 bytes, gzip integrity passed; SHA-256 `e271b8e1ddf8ca470e8fed956b4cb530525b54bb04eb9830a7910c07333e68e5`), then applied schema v19 to `palsys_live_20261204T152444Z`. Verified `vote_type` is non-null with default `up`; the existing vote remains an up-vote and the down-vote count is zero. Deployed DBSERV `/opt/server/releases/20261211T064500Z-feedback-downvotes` and Mentos `/opt/pals/mentos/releases/20261211T064500Z-feedback-downvotes`. Both services are active and health checks report ready. The deployed server apphost and Mentos JS/CSS hashes match the local publishes; public health and cache-busted assets return HTTP 200, and an anonymous down-vote request returns 403. No authenticated production vote was submitted. | 2026-12-11 | Production |
+| D-57 | PASS — LEARNING-REQUEST CLAIM AND MESSAGE NEWLINE DEPLOYED | Server tests passed 151/151. Published self-contained linux-x64 DBSERV and Mentos Release; deployed DBSERV `/opt/server/releases/20261211T092745Z-learning-request-claim` and Mentos `/opt/pals/mentos/releases/20261211T100117Z`. Both `pals.service` units are active; local health, the private Mentos-to-DBSERV health check, and public Mentos health return ready. The DBSERV apphost, Mentos assembly, and cache-busted frontend assets match the local publishes. No database schema, account, or user data changes. | 2026-12-11 | Production |
 
 Schema v14 is applied and verified. The requested dummy tutoring flow and
 bidirectional chat test passed in production. The public developer route is

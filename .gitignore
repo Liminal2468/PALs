@@ -32,5 +32,9 @@ bindoc/maindoc/notes/*
 bindoc/maindoc/flows/*
 !bindoc/maindoc/notes/5.4benchmark.md
 !bindoc/maindoc/notes/curls.md
+!bindoc/maindoc/notes/deploy.md
 server-tests/bin
 server-tests/email-smoke/bin
+bindoc/re-group/*
+bindoc/re-group
+
