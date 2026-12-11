@@ -45,6 +45,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         element.classList.toggle('form-status-error', isError);
     }
 
+    function sparklineCoordinates(values) {
+        const maximum = Math.max(1, ...values);
+        return values.map((value, index) => ({
+            x: values.length === 1 ? 80 : index * 160 / (values.length - 1),
+            y: 22 - value / maximum * 20
+        }));
+    }
+
     async function userManagementRequest(path, options = {}) {
         const { headers = {}, ...requestOptions } = options;
         const response = await fetch(developerRoute(path), {
@@ -303,6 +311,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             target.replaceChildren(...rows);
         }
 
+        // Student profile dialog renderer: selected-user fields and controls.
         function renderProfile(profile) {
             selectedProfile = profile;
             const hasSavedParticipantRole = Array.isArray(profile.roles)
@@ -694,7 +703,16 @@ document.addEventListener('DOMContentLoaded', async () => {
         const databaseValue = content.querySelector('[data-telemetry-value="database"]');
         const databaseDetail = content.querySelector('[data-telemetry-detail="database"]');
         const refresh = content.querySelector('[data-telemetry-refresh]');
+        const refreshRate = content.querySelector('[data-telemetry-refresh-rate]');
         if (!healthStatus || !databaseValue) return;
+
+        const names = ['reads', 'writes', 'incoming', 'outgoing'];
+        const telemetryHistory = Object.fromEntries(names.map(name => [name, []]));
+        const supportedRefreshRates = [300, 1000, 5000];
+        let lastTelemetryErrorMessage = null;
+
+        const refreshRateLabel = () =>
+            refreshRate?.selectedOptions[0]?.textContent?.trim() || '1s';
 
         const checkHealth = async () => {
             healthStatus.removeAttribute('data-status');
@@ -727,7 +745,6 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const result = await response.json();
                 if (!response.ok) throw new Error(result?.error?.message || `HTTP ${response.status}`);
 
-                const names = ['reads', 'writes', 'incoming', 'outgoing'];
                 const metrics = Object.fromEntries(names.map(name => {
                     const summary = result?.[name];
                     if (!Number.isSafeInteger(summary?.count) || summary.count < 0)
@@ -743,22 +760,35 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (Number.isNaN(capturedAt.getTime()) || !Number.isSafeInteger(result.windowSeconds))
                     throw new Error('Invalid telemetry timestamp or time window.');
 
-                const largestCount = Math.max(1, ...names.map(name => metrics[name].count));
                 for (const name of names) {
                     const summary = metrics[name];
                     const countTarget = trafficTarget.querySelector(`[data-telemetry-graph-value="${name}"]`);
                     const latencyTarget = trafficTarget.querySelector(`[data-telemetry-latency="${name}"]`);
-                    const bar = trafficTarget.querySelector(`[data-telemetry-bar="${name}"]`);
-                    if (!countTarget || !latencyTarget || !bar)
+                    const graph = trafficTarget.querySelector(`[data-telemetry-graph="${name}"]`);
+                    const line = graph?.querySelector(`[data-telemetry-line="${name}"]`);
+                    const point = graph?.querySelector(`[data-telemetry-point="${name}"]`);
+                    if (!countTarget || !latencyTarget || !graph || !line || !point)
                         throw new Error(`Telemetry display is missing the ${name} metric.`);
 
                     countTarget.textContent = `${summary.count} ${summary.count === 1 ? 'call' : 'calls'}`;
                     latencyTarget.textContent = summary.averageMilliseconds === null
                         ? 'No recent calls'
                         : `${summary.averageMilliseconds.toFixed(1)} ms average`;
-                    const percentage = Math.round(summary.count / largestCount * 100);
-                    bar.style.width = `${percentage}%`;
-                    bar.parentElement?.setAttribute('aria-label', `${summary.count} calls; ${percentage}% relative volume`);
+
+                    const samples = telemetryHistory[name];
+                    samples.push(summary.count);
+                    if (samples.length > 60) samples.shift();
+                    const coordinates = sparklineCoordinates(samples);
+                    const points = coordinates.map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+                    const latestPoint = coordinates[coordinates.length - 1];
+                    line.setAttribute('points', points);
+                    point.setAttribute('cx', latestPoint.x.toFixed(1));
+                    point.setAttribute('cy', latestPoint.y.toFixed(1));
+                    const metricLabel = graph.closest('tr')?.querySelector('th')?.textContent?.trim() || name;
+                    graph.setAttribute(
+                        'aria-label',
+                        `${metricLabel}: ${summary.count} calls in the last ${result.windowSeconds} seconds; trend across ${samples.length} updates`
+                    );
 
                     if (name === 'reads' || name === 'writes' || name === 'incoming') {
                         const cardName = name === 'incoming' ? 'requests' : name;
@@ -773,28 +803,45 @@ document.addEventListener('DOMContentLoaded', async () => {
                     }
                 }
 
+                lastTelemetryErrorMessage = null;
                 if (telemetryStatus) {
                     telemetryStatus.removeAttribute('data-status');
-                    telemetryStatus.textContent = `Rolling ${result.windowSeconds} seconds · updated ${capturedAt.toLocaleTimeString()}`;
+                    telemetryStatus.textContent = `Rolling ${result.windowSeconds} seconds · updated ${capturedAt.toLocaleTimeString()} · every ${refreshRateLabel()}`;
                 }
             } catch (error) {
+                const message = error instanceof Error ? error.message : String(error);
                 if (telemetryStatus) {
                     telemetryStatus.dataset.status = 'error';
-                    telemetryStatus.textContent = `Telemetry unavailable: ${error.message}`;
+                    telemetryStatus.textContent = `Telemetry unavailable: ${message} · retrying every ${refreshRateLabel()}`;
                 }
-                console.error('Unable to load request telemetry:', error);
+                if (lastTelemetryErrorMessage !== message) {
+                    console.error('Unable to load request telemetry:', error);
+                    lastTelemetryErrorMessage = message;
+                }
             } finally {
                 isRefreshingTelemetry = false;
             }
+        };
+
+        const scheduleTelemetryRefresh = () => {
+            if (telemetryRefreshTimer !== null) clearInterval(telemetryRefreshTimer);
+            const requestedRate = Number(refreshRate?.value ?? 1000);
+            const interval = supportedRefreshRates.includes(requestedRate) ? requestedRate : 1000;
+            if (refreshRate && interval !== requestedRate) refreshRate.value = '1000';
+            telemetryRefreshTimer = setInterval(() => void refreshTelemetry(), interval);
         };
 
         refresh?.addEventListener('click', () => {
             void checkHealth();
             void refreshTelemetry();
         });
+        refreshRate?.addEventListener('change', () => {
+            scheduleTelemetryRefresh();
+            void refreshTelemetry();
+        });
         await checkHealth();
         await refreshTelemetry();
-        telemetryRefreshTimer = setInterval(() => void refreshTelemetry(), 5000);
+        scheduleTelemetryRefresh();
     }
 
     async function initializeDeveloperDatabase() {
@@ -908,12 +955,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                 : null;
 
             if (values?.length) {
-                const maximum = Math.max(1, ...values);
-                const points = values.map((value, index) => {
-                    const x = values.length === 1 ? 80 : index * 160 / (values.length - 1);
-                    const y = 22 - value / maximum * 20;
-                    return `${x.toFixed(1)},${y.toFixed(1)}`;
-                }).join(' ');
+                const points = sparklineCoordinates(values)
+                    .map(({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`)
+                    .join(' ');
                 const total = values.reduce((sum, value) => sum + value, 0);
                 const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
                 const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');

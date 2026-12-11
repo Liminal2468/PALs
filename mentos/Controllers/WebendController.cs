@@ -393,6 +393,9 @@ public abstract class WebendController : ControllerBase
     [HttpPost("feedback/{id:long}/votes")]
     public Task<IActionResult> Vote(long id, CancellationToken cancellationToken) => ProxyForSession(HttpMethod.Post, $"/internal/v1/feedback/{id}/votes", new { }, cancellationToken);
 
+    [HttpPost("feedback/{id:long}/votes/down")]
+    public Task<IActionResult> Downvote(long id, CancellationToken cancellationToken) => ProxyForSession(HttpMethod.Post, $"/internal/v1/feedback/{id}/votes/down", new { }, cancellationToken);
+
     [HttpPost("support")]
     public Task<IActionResult> Support([FromBody] object body, CancellationToken cancellationToken) => ProxyForSession(HttpMethod.Post, "/internal/v1/support", body, cancellationToken);
 

@@ -31,5 +31,6 @@ bindoc/pdf/*
 bindoc/maindoc/notes/*
 bindoc/maindoc/flows/*
 !bindoc/maindoc/notes/5.4benchmark.md
+!bindoc/maindoc/notes/curls.md
 server-tests/bin
 server-tests/email-smoke/bin

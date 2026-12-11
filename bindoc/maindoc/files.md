@@ -97,6 +97,8 @@ and `server/publish/` are build artifacts, not source boundaries.
 - `bindoc/maindoc/workflow.md` — frontend-to-backend implementation workflow.
 - `bindoc/maindoc/flows/` — Mermaid architecture and authentication flow maps.
 - `bindoc/maindoc/notes/` — historical reports and implementation notes.
+- `bindoc/maindoc/notes/curls.md` — curl examples for public Mentos requests,
+  private DBSERV health, and HTTP response meanings.
 - `bindoc/maindoc/ports.md` — service port information.
 - `bindoc/maindoc/keygen-howto.md` — shared-key setup guidance.
 - `bindoc/maindoc/notectx.md` — context and terminology notes.

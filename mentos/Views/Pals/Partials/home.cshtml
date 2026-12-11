@@ -1,7 +1,7 @@
 <div class="topbar">
     <div>
         <div class="topbar-title">Welcome back, <span data-profile-name>Loading profile...</span></div>
-        <div class="topbar-sub">Tutor view · Support classmates while continuing your own learning</div>
+        <div class="topbar-sub">Your learning dashboard · Find peers to learn with</div>
     </div>
     <div class="topbar-actions">
         <button class="btn-primary" type="button" data-navigate="tutors">Find a tutor</button>
@@ -35,12 +35,12 @@
     <section class="home-section" aria-labelledby="matchesTitle">
         <div class="section-header">
             <div>
-                <h2 class="section-title" id="matchesTitle">Open requests from students</h2>
-                <p class="topbar-sub">Offer peer support to students looking for help.</p>
+                <h2 class="section-title" id="matchesTitle">Recommended peer tutors</h2>
+                <p class="topbar-sub">Browse tutors recommended from your learning requests.</p>
             </div>
-            <button class="btn-ghost" type="button" data-navigate="tutees">Browse all requests</button>
+            <button class="btn-ghost" type="button" data-navigate="tutors">Browse tutors</button>
         </div>
-        <div class="home-filters" role="group" aria-label="Filter open requests by subject">
+        <div class="home-filters" role="group" aria-label="Filter tutor matches by subject">
             <button class="chip active" type="button" data-home-filter="all" aria-pressed="true">All subjects</button>
             <button class="chip" type="button" data-home-filter="programming" aria-pressed="false">Programming</button>
             <button class="chip" type="button" data-home-filter="math" aria-pressed="false">Math</button>
@@ -48,7 +48,7 @@
             <button class="chip" type="button" data-home-filter="research" aria-pressed="false">Research</button>
         </div>
         <div class="tutor-grid home-tutor-grid">
-            <p class="empty-state" data-home-empty>Loading open requests…</p>
+            <p class="empty-state" data-home-empty>Loading tutor recommendations…</p>
         </div>
     </section>
 

@@ -205,6 +205,11 @@ email-code or password login. Deploy the release with grant checks before
 applying v18; applying the role assignments to an older release would bypass
 the expiry enforcement.
 
+Persistent feedback down-votes require
+[`schema_v19_feedback_downvotes.sql`](database/schema/schema_v19_feedback_downvotes.sql)
+after v18 and before deploying code that reads the vote type. Existing feedback
+votes default to up-votes.
+
 The explicitly gated password-reset email smoke command is documented in
 [`server-tests/email-smoke/README.md`](../server-tests/email-smoke/README.md).
 It sends only to the fixed, user-approved test inbox and contains an invalid
@@ -223,9 +228,10 @@ The System page can select weighted discovery, strict weighted scoring,
 ZPD-gap scoring, or "No algorithm (subject matches only)." Weighted discovery
 is the default for Find Tutors recommendations: it keeps all eligible open
 requests for verified tutor subjects and ranks them by proficiency gap (70%),
-same strand (20%), and tutor grade at least the learner's (10%). The
-tutor-oriented home and Find Tutees list all active open requests and do not
-use tutor verification or the matching algorithm. Strict weighted scoring excludes tutors
+same strand (20%), and tutor grade at least the learner's (10%). The home
+dashboard shows ranked tutor recommendations for the learner's open requests.
+Find Tutees lists all active open requests and does not use tutor
+verification or the matching algorithm. Strict weighted scoring excludes tutors
 whose proficiency is not above the learner's; ZPD-gap scoring also requires a
 proficiency baseline. No algorithm returns eligible requests without
 proficiency filtering or ranking. The selection is process-local and resets

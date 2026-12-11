@@ -1,0 +1,14 @@
+@baseUrl = http://127.0.0.1:8432
+@hostKey = {{hostSharedKey}}
+@sessionKey = {{palsSession}}
+@feedbackId = 1
+
+### Up-vote a feedback post
+POST {{baseUrl}}/internal/v1/feedback/{{feedbackId}}/votes
+X-Pals-Host-Key: {{hostKey}}
+X-Pals-Session: {{sessionKey}}
+
+### Down-vote a feedback post
+POST {{baseUrl}}/internal/v1/feedback/{{feedbackId}}/votes/down
+X-Pals-Host-Key: {{hostKey}}
+X-Pals-Session: {{sessionKey}}

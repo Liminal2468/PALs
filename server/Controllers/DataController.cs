@@ -1228,6 +1228,10 @@ public sealed class DataController : ControllerBase
             SessionStatusUpdateResult.Updated => Ok(new { status = "updated" }),
             SessionStatusUpdateResult.NotFound => NotFound(Error("session_not_found", "The session was not found or is not accessible to this account.")),
             SessionStatusUpdateResult.InviteeResponseRequired => Forbidden("Only the invited peer can confirm a requested session."),
+            SessionStatusUpdateResult.LearningRequestAlreadyMatched =>
+                Conflict(Error("learning_request_already_matched", "Another tutor has already been accepted for this learning request.")),
+            SessionStatusUpdateResult.LearningRequestUnavailable =>
+                Conflict(Error("learning_request_unavailable", "This learning request is no longer available for a session.")),
             _ => Conflict(Error("invalid_session_transition", "The session cannot move from its current status to the requested status.")),
         };
     }
@@ -1586,8 +1590,12 @@ public sealed class DataController : ControllerBase
         {
             items = await store.QueryAsync("""
                 SELECT fp.id, fp.author_user_id, u.display_name AS author, fp.title, fp.category,
-                       fp.description, fp.created_at, COUNT(fv.voter_user_id) AS votes,
-                       MAX(CASE WHEN fv.voter_user_id = @user THEN 1 ELSE 0 END) AS voted_by_current_user
+                       fp.description, fp.created_at,
+                       COUNT(fv.voter_user_id) AS votes,
+                       SUM(CASE WHEN fv.vote_type = 'up' THEN 1 ELSE 0 END) AS upvotes,
+                       SUM(CASE WHEN fv.vote_type = 'down' THEN 1 ELSE 0 END) AS downvotes,
+                       MAX(CASE WHEN fv.voter_user_id = @user THEN 1 ELSE 0 END) AS voted_by_current_user,
+                       MAX(CASE WHEN fv.voter_user_id = @user THEN fv.vote_type ELSE NULL END) AS user_vote_type
                 FROM feedback_posts fp
                 JOIN users u ON u.id = fp.author_user_id
                 LEFT JOIN feedback_votes fv ON fv.post_id = fp.id
@@ -1615,10 +1623,29 @@ public sealed class DataController : ControllerBase
     [HttpPost("feedback/{id:long}/votes")]
     public async Task<IActionResult> Vote(long id, CancellationToken cancellationToken)
     {
+        return await SaveFeedbackVoteAsync(id, "up", cancellationToken);
+    }
+
+    [HttpPost("feedback/{id:long}/votes/down")]
+    public async Task<IActionResult> Downvote(long id, CancellationToken cancellationToken)
+    {
+        return await SaveFeedbackVoteAsync(id, "down", cancellationToken);
+    }
+
+    private async Task<IActionResult> SaveFeedbackVoteAsync(
+        long id,
+        string voteType,
+        CancellationToken cancellationToken)
+    {
         var current = await CurrentUser(cancellationToken);
         if (current.Error is not null) return current.Error;
-        await store.ExecuteAsync("INSERT INTO feedback_votes (post_id, voter_user_id) VALUES (@post, @user) ON DUPLICATE KEY UPDATE post_id = post_id", cancellationToken, ("@post", id), ("@user", current.User!.Id));
-        return Ok(new { status = "voted" });
+        await store.ExecuteAsync(
+            "INSERT INTO feedback_votes (post_id, voter_user_id, vote_type) VALUES (@post, @user, @type) ON DUPLICATE KEY UPDATE vote_type = @type",
+            cancellationToken,
+            ("@post", id),
+            ("@user", current.User!.Id),
+            ("@type", voteType));
+        return Ok(new { status = "voted", voteType });
     }
 
     [HttpGet("support/agents")]

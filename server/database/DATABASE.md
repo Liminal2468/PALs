@@ -169,6 +169,15 @@ developer flow. The application rejects validator developer sign-ins without
 an active grant and caps both developer cookies and trusted HOST sessions at
 the grant expiry.
 
+## Feedback up/down votes
+
+Persistent feedback down-votes require
+[`schema_v19_feedback_downvotes.sql`](schema/schema_v19_feedback_downvotes.sql)
+after schema v18. Back up the active database and apply this migration with a
+database migration administrator before deploying the server version that reads
+`feedback_votes.vote_type`. Existing vote rows receive the default `up` value,
+so current vote history and counts are preserved.
+
 Back up the selected database, deploy the release containing v18 grant checks,
 then apply the migration with a migration administrator. Do not assign these
 developer roles while an older release is active. Verify all four grants and

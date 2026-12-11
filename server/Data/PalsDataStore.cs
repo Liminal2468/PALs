@@ -128,6 +128,8 @@ public enum SessionStatusUpdateResult
     NotFound,
     InvalidTransition,
     InviteeResponseRequired,
+    LearningRequestAlreadyMatched,
+    LearningRequestUnavailable,
 }
 
 public enum SessionRescheduleResult { Updated, NotFound, PolicyDenied }
@@ -584,14 +586,12 @@ public sealed class PalsDataStore
             JOIN session_match_recommendations smr ON smr.match_recommendation_id = mr.id
             JOIN study_sessions ss ON ss.id = smr.study_session_id
             WHERE mr.learning_request_id = @request
-              AND mr.tutor_user_id = @tutor
-              AND ss.session_status IN ('requested', 'confirmed')
+              AND ss.session_status IN ('requested', 'confirmed', 'completed', 'no_show')
             LIMIT 1
-            FOR UPDATE
             """, cancellationToken,
-            ("@request", learningRequestId), ("@tutor", tutorUserId));
+            ("@request", learningRequestId));
         if (pendingSession is not null)
-            throw new ConnectionRequestConflictException("A session request for this match is already active.");
+            throw new ConnectionRequestConflictException("An active session request already exists for this learning request.");
 
         var componentsJson = JsonSerializer.Serialize(scoreComponents);
         await ExecuteTransactionAsync(connection, transaction, """
@@ -671,6 +671,15 @@ public sealed class PalsDataStore
             VALUES (@session, @recommendation)
             """, cancellationToken,
             ("@session", sessionId), ("@recommendation", recommendationId));
+
+        var claimedRequests = await ExecuteTransactionAsync(connection, transaction, """
+            UPDATE learning_requests
+            SET request_status = 'matched'
+            WHERE id = @request AND tutee_user_id = @tutee AND request_status = 'open'
+            """, cancellationToken,
+            ("@request", learningRequestId), ("@tutee", tuteeUserId));
+        if (claimedRequests != 1)
+            throw new ConnectionRequestConflictException("The learning request is no longer open for this match.");
 
         await transaction.CommitAsync(cancellationToken);
         return sessionId;
@@ -1496,6 +1505,25 @@ public sealed class PalsDataStore
         await connection.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
+        var linkedRequest = await ScalarTransactionAsync(connection, transaction, """
+            SELECT mr.learning_request_id
+            FROM session_match_recommendations smr
+            JOIN match_recommendations mr ON mr.id = smr.match_recommendation_id
+            WHERE smr.study_session_id = @session
+            LIMIT 1
+            """, cancellationToken, ("@session", sessionId));
+        var learningRequestId = linkedRequest is null
+            ? (long?)null
+            : Convert.ToInt64(linkedRequest, System.Globalization.CultureInfo.InvariantCulture);
+        var learningRequestStatus = learningRequestId.HasValue
+            ? Convert.ToString(await ScalarTransactionAsync(
+                connection,
+                transaction,
+                "SELECT request_status FROM learning_requests WHERE id = @request FOR UPDATE",
+                cancellationToken,
+                ("@request", learningRequestId.Value)))
+            : null;
+
         string previousStatus;
         long creatorUserId;
         string participantStatus;
@@ -1535,6 +1563,31 @@ public sealed class PalsDataStore
         {
             await transaction.RollbackAsync(cancellationToken);
             return SessionStatusUpdateResult.InviteeResponseRequired;
+        }
+        if (nextStatus == "confirmed" && learningRequestId.HasValue)
+        {
+            if (learningRequestStatus is not ("open" or "matched"))
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return SessionStatusUpdateResult.LearningRequestUnavailable;
+            }
+
+            var acceptedSessionCount = Convert.ToInt32(await ScalarTransactionAsync(connection, transaction, """
+                SELECT COUNT(*)
+                FROM match_recommendations mr
+                JOIN session_match_recommendations smr ON smr.match_recommendation_id = mr.id
+                JOIN study_sessions ss ON ss.id = smr.study_session_id
+                WHERE mr.learning_request_id = @request
+                  AND smr.study_session_id <> @session
+                  AND ss.session_status IN ('confirmed', 'completed', 'no_show')
+                """, cancellationToken,
+                ("@request", learningRequestId.Value),
+                ("@session", sessionId)), System.Globalization.CultureInfo.InvariantCulture);
+            if (acceptedSessionCount > 0)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return SessionStatusUpdateResult.LearningRequestAlreadyMatched;
+            }
         }
 
         var changed = await ExecuteTransactionAsync(connection, transaction, """
@@ -1589,16 +1642,24 @@ public sealed class PalsDataStore
                 """, cancellationToken,
                 ("@recommendation_status", previousStatus == "confirmed" || actorUserId == creatorUserId ? "withdrawn" : "declined"),
                 ("@session", sessionId));
-            if (previousStatus == "confirmed")
-            {
-                await ExecuteTransactionAsync(connection, transaction, """
-                    UPDATE learning_requests lr
-                    JOIN match_recommendations mr ON mr.learning_request_id = lr.id
-                    JOIN session_match_recommendations smr ON smr.match_recommendation_id = mr.id
-                    SET lr.request_status = 'open'
-                    WHERE smr.study_session_id = @session AND lr.request_status = 'matched'
-                    """, cancellationToken, ("@session", sessionId));
-            }
+            await ExecuteTransactionAsync(connection, transaction, """
+                UPDATE learning_requests lr
+                JOIN match_recommendations mr ON mr.learning_request_id = lr.id
+                JOIN session_match_recommendations smr ON smr.match_recommendation_id = mr.id
+                SET lr.request_status = 'open'
+                WHERE smr.study_session_id = @session
+                  AND lr.request_status = 'matched'
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM match_recommendations other_mr
+                      JOIN session_match_recommendations other_smr
+                        ON other_smr.match_recommendation_id = other_mr.id
+                      JOIN study_sessions other_ss
+                        ON other_ss.id = other_smr.study_session_id
+                      WHERE other_mr.learning_request_id = lr.id
+                        AND other_ss.session_status IN ('requested', 'confirmed', 'completed', 'no_show')
+                  )
+                """, cancellationToken, ("@session", sessionId));
         }
 
         await ExecuteTransactionAsync(connection, transaction, """

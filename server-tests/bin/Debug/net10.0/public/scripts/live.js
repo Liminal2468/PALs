@@ -44,8 +44,32 @@
     };
     const initials = name => String(name || '').trim().split(/\s+/).slice(0, 2).map(part => part[0] || '').join('').toUpperCase();
     let currentAccount = null;
+    let profileOnboardingPromise = null;
+    let profileOnboardingShownFor = null;
     let activeAnalyticsPage = null;
     let activeAnalyticsPageStartedAt = 0;
+
+    async function loadProfileOnboarding() {
+        const host = document.querySelector('[data-profile-onboarding-host]');
+        if (!host) throw new Error('The profile onboarding form is unavailable.');
+        if (host.querySelector('[data-profile-onboarding-dialog]')) return;
+        if (!profileOnboardingPromise) {
+            profileOnboardingPromise = fetch('/components/usrprefs/modal.onboarding.html?v=profile-onboarding-component-v1', { cache: 'no-store' })
+                .then(async response => {
+                    if (!response.ok) throw new Error('The profile onboarding form could not be loaded.');
+                    const markup = await response.text();
+                    host.innerHTML = markup;
+                    if (!host.querySelector('[data-profile-onboarding-dialog]')) {
+                        throw new Error('The profile onboarding form is invalid.');
+                    }
+                })
+                .catch(error => {
+                    profileOnboardingPromise = null;
+                    throw error;
+                });
+        }
+        await profileOnboardingPromise;
+    }
 
     function hydrateTutorFavorites(list) {
         const favoriteStatus = document.querySelector('[data-tutor-favorite-status]');
@@ -113,9 +137,19 @@
 
     async function hydrateAccount() {
         try {
+            await loadProfileOnboarding();
             const body = await api('/me');
             const account = body.account || body;
             currentAccount = account;
+            let newAccountOnboardingEmail = null;
+            try {
+                newAccountOnboardingEmail = sessionStorage.getItem('pals:new-account-onboarding-email');
+                if (newAccountOnboardingEmail !== null) {
+                    sessionStorage.removeItem('pals:new-account-onboarding-email');
+                }
+            } catch (error) {
+                console.error('Unable to read the new-account onboarding handoff:', error);
+            }
             const isDummy = account.dummy === true || account.is_dummy === true || account.isDummy === true;
             document.querySelectorAll('[data-dummy-badge]').forEach(node => { node.hidden = !isDummy; });
             const firstName = account.first_name || account.firstName || '';
@@ -185,7 +219,10 @@
             const onboardingDialog = document.querySelector('[data-profile-onboarding-dialog]');
             const onboardingForm = onboardingDialog?.querySelector('[data-profile-onboarding]');
             const isProfileComplete = account.profile_complete === true || account.profileComplete === true;
-            if (onboardingForm && !isProfileComplete) {
+            const onboardingEmail = String(account.email || '').trim().toLowerCase();
+            const isNewAccount = onboardingEmail !== '' && newAccountOnboardingEmail === onboardingEmail;
+            if (onboardingForm && !isProfileComplete && (isNewAccount || profileOnboardingShownFor === onboardingEmail)) {
+                profileOnboardingShownFor = onboardingEmail;
                 if (!onboardingDialog.dataset.escapeBlocked) {
                     onboardingDialog.addEventListener('cancel', event => event.preventDefault());
                     onboardingDialog.dataset.escapeBlocked = 'true';
@@ -193,14 +230,32 @@
                 onboardingForm.elements.firstName.value = firstName;
                 onboardingForm.elements.middleInitial.value = middleInitial;
                 onboardingForm.elements.lastName.value = lastName;
+                onboardingForm.elements.email.value = account.email || '';
+                onboardingForm.elements.schoolId.value = account.school_id || account.schoolId || 'Not assigned';
                 onboardingForm.elements.section.value = account.section || '';
                 onboardingForm.elements.grade.value = gradeValue;
                 onboardingForm.elements.bio.value = account.bio || '';
                 const selectedSubjects = Array.isArray(account.subjects) ? account.subjects : [];
-                [...onboardingForm.elements.subjects.options].forEach(option => { option.selected = selectedSubjects.includes(option.value); });
+                const subjectGroup = onboardingForm.querySelector('.profile-onboarding-interests');
+                if (subjectGroup) {
+                    const knownSubjects = new Set([...subjectGroup.querySelectorAll('[name="subjects"]')].map(input => input.value));
+                    selectedSubjects.filter(subject => !knownSubjects.has(subject)).forEach(subject => {
+                        const label = document.createElement('label');
+                        const input = document.createElement('input');
+                        input.type = 'checkbox';
+                        input.name = 'subjects';
+                        input.value = subject;
+                        label.append(input, document.createTextNode(` ${subject}`));
+                        subjectGroup.insertBefore(label, subjectGroup.querySelector('#profileOnboardingInterestsHelp'));
+                    });
+                }
+                onboardingForm.querySelectorAll('[name="subjects"]').forEach(input => { input.checked = selectedSubjects.includes(input.value); });
                 if (!onboardingDialog.open) onboardingDialog.showModal();
-            } else if (onboardingDialog?.open) {
-                onboardingDialog.close();
+            } else {
+                if (onboardingDialog?.open) onboardingDialog.close();
+                if (isProfileComplete || profileOnboardingShownFor !== onboardingEmail) {
+                    profileOnboardingShownFor = null;
+                }
             }
             return account;
         } catch (error) {
@@ -371,6 +426,19 @@
         if (!list) return;
         const empty = document.querySelector('[data-tutor-empty]');
         const count = document.querySelector('[data-tutor-count]');
+        const entries = groupTutorRecommendations(items);
+        if (count) count.textContent = String(entries.length);
+        document.querySelectorAll('[data-open-learning-request]').forEach(button => { button.hidden = false; });
+        list.innerHTML = entries.map(({ item, subjects }) => recommendationCard(item, 'tutor', false, subjects)).join('');
+        hydrateTutorFavorites(list);
+        if (empty) {
+            empty.textContent = entries.length ? 'No tutors match those filters.' : 'No verified peer tutors match your open learning requests yet. Post a request to find a tutor.';
+            empty.hidden = entries.length > 0;
+        }
+        bindDirectoryFilter('tutor');
+    }
+
+    function groupTutorRecommendations(items) {
         const tutors = new Map();
         items.forEach(item => {
             const key = String(item.candidateUserId);
@@ -382,16 +450,7 @@
             if (Number(item.score) > Number(existing.item.score)) existing.item = item;
             if (item.subject && !existing.subjects.includes(item.subject)) existing.subjects.push(item.subject);
         });
-        const entries = [...tutors.values()];
-        if (count) count.textContent = String(entries.length);
-        document.querySelectorAll('[data-open-learning-request]').forEach(button => { button.hidden = false; });
-        list.innerHTML = entries.map(({ item, subjects }) => recommendationCard(item, 'tutor', false, subjects)).join('');
-        hydrateTutorFavorites(list);
-        if (empty) {
-            empty.textContent = entries.length ? 'No tutors match those filters.' : 'No verified peer tutors match your open learning requests yet. Post a request to find a tutor.';
-            empty.hidden = entries.length > 0;
-        }
-        bindDirectoryFilter('tutor');
+        return [...tutors.values()];
     }
 
     function renderTutees(items) {
@@ -423,18 +482,61 @@
         };
     }
 
-    function renderHomeRequests(items) {
+    function renderHomeTutors(items) {
         const list = document.querySelector('.home-tutor-grid');
         if (!list) return;
+        const entries = groupTutorRecommendations(items).slice(0, 4);
         const title = document.querySelector('#matchesTitle');
-        if (title) title.textContent = 'Open requests from students';
-        const description = list.closest('.home-section')?.querySelector('.topbar-sub');
-        if (description) description.textContent = 'Offer peer support to students looking for help.';
-        const browse = list.closest('.home-section')?.querySelector('[data-navigate="tutees"]');
-        if (browse) browse.textContent = 'Browse all requests';
-        list.innerHTML = items.length
-            ? items.slice(0, 4).map(item => recommendationCard(asTuteeRecommendation(item), 'tutee', true)).join('')
-            : '<p class="empty-state" data-home-empty>No open student requests right now. You can still find a tutor or post a learning request.</p>';
+        if (title) title.textContent = 'Recommended peer tutors';
+        const section = list.closest('.home-section');
+        section?.querySelectorAll('[data-home-filter]').forEach(button => {
+            const isAll = button.dataset.homeFilter === 'all';
+            button.classList.toggle('active', isAll);
+            button.setAttribute('aria-pressed', String(isAll));
+        });
+        const description = section?.querySelector('.topbar-sub');
+        if (description) description.textContent = 'Browse tutors recommended from your learning requests.';
+        const browse = section?.querySelector('[data-navigate="tutors"]');
+        if (browse) browse.textContent = 'Browse tutors';
+        const filters = section?.querySelector('.home-filters');
+        if (filters) filters.setAttribute('aria-label', 'Filter tutor matches by subject');
+        list.innerHTML = entries.map(({ item, subjects }) => recommendationCard(item, 'tutor', true, subjects)).join('');
+        const empty = document.createElement('p');
+        empty.className = 'empty-state';
+        empty.dataset.homeEmpty = '';
+        empty.hidden = entries.length > 0;
+        empty.textContent = entries.length
+            ? 'No tutors match this subject yet.'
+            : 'No verified peer tutors match your open learning requests yet. Post a request to find tutor matches.';
+        list.append(empty);
+        bindHomeTutorFilters();
+    }
+
+    function bindHomeTutorFilters() {
+        document.querySelectorAll('[data-home-filter]').forEach(button => {
+            if (button.dataset.homeFilterBound) return;
+            button.dataset.homeFilterBound = 'true';
+            button.addEventListener('click', () => {
+                const selected = button.dataset.homeFilter || 'all';
+                document.querySelectorAll('[data-home-filter]').forEach(filter => {
+                    const isSelected = filter === button;
+                    filter.classList.toggle('active', isSelected);
+                    filter.setAttribute('aria-pressed', String(isSelected));
+                });
+                const cards = [...document.querySelectorAll('.home-tutor-grid [data-home-tutor]')];
+                const visible = cards.filter(card => {
+                    const matches = selected === 'all' || (card.dataset.subjects || '').split(',').includes(selected);
+                    card.hidden = !matches;
+                    return matches;
+                }).length;
+                const empty = document.querySelector('[data-home-empty]');
+                if (empty) {
+                    empty.hidden = visible > 0;
+                    if (cards.length && visible === 0)
+                        empty.textContent = `No recommended tutors match ${button.textContent.trim()} yet.`;
+                }
+            });
+        });
     }
 
     function bindDirectoryFilter(kind) {
@@ -697,8 +799,11 @@
         const list = document.querySelector('[data-feedback-list]');
         if (!list) return;
         list.innerHTML = items.length ? items.map(item => {
-            const voted = item.voted_by_current_user === true || item.voted_by_current_user === 1;
-            return `<article class="feedback-card" data-feedback-id="${escapeHtml(item.id)}" data-category="${escapeHtml(item.category)}"><button class="feedback-vote" type="button" data-feedback-vote data-live-vote="${escapeHtml(item.id)}" aria-pressed="${voted}" ${voted ? 'disabled' : ''} aria-label="Vote for ${escapeHtml(item.title)}"><span aria-hidden="true">▲</span><strong data-vote-count>${escapeHtml(item.votes || 0)}</strong><span>votes</span></button><div class="feedback-card-body"><div class="feedback-card-meta"><span class="tag blue">${escapeHtml(item.category)}</span></div><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(item.description)}</p><div class="feedback-card-footer">Posted by ${escapeHtml(item.author || 'PALs user')}</div></div></article>`;
+            const userVote = item.user_vote_type || (item.voted_by_current_user === true || item.voted_by_current_user === 1 ? 'up' : '');
+            const upvotes = Number(item.upvotes || 0);
+            const downvotes = Number(item.downvotes || 0);
+            const score = upvotes - downvotes;
+            return `<article class="feedback-card" data-feedback-id="${escapeHtml(item.id)}" data-category="${escapeHtml(item.category)}"><div class="feedback-vote-controls" role="group" aria-label="Vote for ${escapeHtml(item.title)}"><button class="feedback-vote feedback-vote-up" type="button" data-live-vote="${escapeHtml(item.id)}" data-vote-type="up" aria-pressed="${userVote === 'up'}" aria-label="Upvote ${escapeHtml(item.title)}"><span aria-hidden="true">▲</span></button><strong class="feedback-vote-score" data-vote-score aria-label="Net votes">${escapeHtml(score)}</strong><button class="feedback-vote feedback-vote-down" type="button" data-live-vote="${escapeHtml(item.id)}" data-vote-type="down" aria-pressed="${userVote === 'down'}" aria-label="Downvote ${escapeHtml(item.title)}"><span aria-hidden="true">▼</span></button></div><div class="feedback-card-body"><div class="feedback-card-meta"><span class="tag blue">${escapeHtml(item.category)}</span></div><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(item.description)}</p><div class="feedback-card-footer">Posted by ${escapeHtml(item.author || 'PALs user')}</div></div></article>`;
         }).join('') : '';
         list.insertAdjacentHTML('beforeend', '<p class="empty-state" data-feedback-empty hidden>No feedback posts yet.</p>');
         const count = document.querySelector('[data-feedback-count]');
@@ -826,135 +931,227 @@
     }
 
     function renderResources(items) {
-        const list = document.querySelector('[data-resource-list]');
-        if (!list) return;
-        const cards = items.map(item => {
-            const url = safeResourceUrl(item.resource_url);
-            const card = document.createElement('article');
-            card.className = 'resource-card';
-            const isOwner = currentAccount?.id != null && String(item.owner_user_id) === String(currentAccount.id);
-            card.dataset.resourceId = String(item.id);
-            const title = document.createElement('h3');
-            if (item.downloadable) {
-                const link = document.createElement('a');
-                link.href = `/api/v1/resources/${encodeURIComponent(item.id)}/file`;
-                link.textContent = item.title || 'Untitled resource';
-                link.setAttribute('download', '');
-                title.append(link);
-            } else if (url) {
-                const link = document.createElement('a');
-                link.href = url;
-                link.target = '_blank';
-                link.rel = 'noopener noreferrer';
-                link.textContent = item.title || 'Untitled resource';
-                title.append(link);
-            } else {
-                title.textContent = `${item.title || 'Untitled resource'} (link unavailable)`;
-            }
-            card.append(title);
-            if (item.description) {
-                const description = document.createElement('p');
-                description.textContent = item.description;
-                card.append(description);
-            }
-            const meta = document.createElement('div');
-            meta.className = 'resource-card-meta';
-            const type = document.createElement('span');
-            type.textContent = item.resource_type || 'link';
-            const visibility = document.createElement('span');
-            visibility.textContent = item.visibility === 'community' ? 'public' : item.visibility || 'private';
-            const lifecycle = document.createElement('span');
-            lifecycle.className = 'resource-card-status';
-            lifecycle.textContent = item.status || 'active';
-            const moderation = document.createElement('span');
-            moderation.className = 'resource-card-status';
-            moderation.textContent = item.moderation_status || 'pending';
-            meta.append(type, visibility, lifecycle, moderation);
-            card.append(meta);
+        const page = document.querySelector('[data-resources-page]');
+        const tableBody = page?.querySelector('[data-resource-rows]');
+        if (!page || !tableBody) return;
+        const search = page.querySelector('[data-resource-search]');
+        const filterControl = page.querySelector('[data-resource-filter]');
+        const results = page.querySelector('[data-resource-results]');
+        const errorMessage = page.querySelector('[data-resource-error]');
+        const isOwner = item => currentAccount?.id != null
+            && String(item.owner_user_id) === String(currentAccount.id);
+        const ownedItems = items.filter(isOwner);
+        const counts = {
+            community: items.filter(item =>
+                item.visibility === 'community'
+                && item.status === 'active'
+                && item.moderation_status === 'visible').length,
+            owned: ownedItems.length,
+            pending: ownedItems.filter(item => item.moderation_status === 'pending').length,
+            archived: ownedItems.filter(item => item.status === 'archived').length,
+        };
+        Object.entries(counts).forEach(([key, count]) => {
+            const target = page.querySelector(`[data-resource-count="${key}"]`);
+            if (target) target.textContent = count.toLocaleString();
+        });
 
-            if (isOwner) {
-                const actions = document.createElement('details');
-                actions.className = 'resource-actions';
-                actions.addEventListener('contextmenu', event => {
-                    event.preventDefault();
-                    actions.open = true;
-                });
-                const summary = document.createElement('summary');
-                summary.textContent = 'Actions';
-                const menu = document.createElement('div');
-                menu.className = 'resource-action-menu';
-                const addAction = (label, callback) => {
-                    const button = document.createElement('button');
-                    button.type = 'button';
-                    button.textContent = label;
-                    button.addEventListener('click', () => {
-                        actions.open = false;
-                        callback();
-                    });
-                    menu.append(button);
-                };
-                addAction(item.status === 'archived' ? 'Restore' : 'Archive', async () => {
-                    try {
-                        await api(`/resources/${encodeURIComponent(item.id)}/status`, {
-                            method: 'PATCH',
-                            body: JSON.stringify({ status: item.status === 'archived' ? 'active' : 'archived' })
-                        });
-                        await loadResources();
-                    } catch (error) {
-                        status(document.querySelector('[data-resource-results]'), error.message, true);
-                    }
-                });
-                addAction('Edit', () => openResourceEditor(item));
-                addAction('Delete', () => openResourceDelete(item));
+        const selectedItems = () => {
+            const query = search?.value.trim().toLocaleLowerCase() || '';
+            const filter = filterControl?.value || 'all';
+            return items.filter(item => {
+                const owned = isOwner(item);
+                const matchesFilter = filter === 'all'
+                    || (filter === 'community'
+                        && item.visibility === 'community'
+                        && item.status === 'active'
+                        && item.moderation_status === 'visible')
+                    || (filter === 'mine' && owned)
+                    || (filter === 'pending' && owned && item.moderation_status === 'pending')
+                    || (filter === 'archived' && owned && item.status === 'archived');
+                const searchable = [
+                    item.title,
+                    item.description,
+                    item.resource_type,
+                    item.visibility,
+                    item.status,
+                    item.moderation_status,
+                ].filter(value => typeof value === 'string').join(' ').toLocaleLowerCase();
+                return matchesFilter && searchable.includes(query);
+            });
+        };
+
+        const renderRows = () => {
+            const filtered = selectedItems();
+            tableBody.replaceChildren();
+            if (filtered.length === 0) {
+                const row = document.createElement('tr');
+                const cell = document.createElement('td');
+                cell.colSpan = 7;
+                cell.className = 'resource-empty-cell';
+                cell.textContent = items.length === 0
+                    ? 'No resources are available yet. Post one to start your learning shelf.'
+                    : 'No resources match this search or filter.';
+                row.append(cell);
+                tableBody.append(row);
+            }
+
+            for (const item of filtered) {
+                const owned = isOwner(item);
+                const row = document.createElement('tr');
+                const resourceCell = document.createElement('td');
+                const title = document.createElement('strong');
+                const description = document.createElement('span');
+                title.className = 'resource-title';
+                title.textContent = item.title || 'Untitled resource';
+                description.className = 'resource-description';
+                description.textContent = item.description || 'No description';
+                resourceCell.append(title, description);
+
+                const typeCell = document.createElement('td');
+                typeCell.textContent = item.resource_type || 'link';
+                const visibilityCell = document.createElement('td');
+                const visibility = document.createElement('span');
+                visibility.className = 'resource-status-pill';
+                visibility.dataset.status = item.visibility === 'community' ? 'community' : 'private';
+                visibility.textContent = item.visibility === 'community' ? 'Community' : 'Private';
+                visibilityCell.append(visibility);
+
+                const statusCell = document.createElement('td');
+                const resourceStatus = document.createElement('span');
+                let statusLabel;
+                let statusKey;
+                if (item.status === 'archived') {
+                    statusLabel = 'Archived';
+                    statusKey = 'archived';
+                } else if (item.moderation_status === 'pending') {
+                    statusLabel = 'Awaiting review';
+                    statusKey = 'pending';
+                } else if (item.moderation_status === 'flagged') {
+                    statusLabel = 'Flagged';
+                    statusKey = 'flagged';
+                } else if (item.moderation_status === 'removed') {
+                    statusLabel = 'Removed';
+                    statusKey = 'removed';
+                } else if (item.visibility === 'community') {
+                    statusLabel = 'Published';
+                    statusKey = 'visible';
+                } else {
+                    statusLabel = 'Private';
+                    statusKey = 'private';
+                }
+                resourceStatus.className = 'resource-status-pill';
+                resourceStatus.dataset.status = statusKey;
+                resourceStatus.textContent = statusLabel;
+                statusCell.append(resourceStatus);
+
+                const addedCell = document.createElement('td');
+                const addedDate = new Date(item.created_at);
+                addedCell.textContent = Number.isNaN(addedDate.getTime())
+                    ? '—'
+                    : addedDate.toLocaleDateString();
+
+                const sourceCell = document.createElement('td');
+                const sourceUrl = safeResourceUrl(item.resource_url);
                 if (item.downloadable) {
                     const download = document.createElement('a');
                     download.href = `/api/v1/resources/${encodeURIComponent(item.id)}/file`;
                     download.setAttribute('download', '');
                     download.textContent = 'Download';
-                    menu.append(download);
+                    sourceCell.append(download);
+                } else if (sourceUrl) {
+                    const link = document.createElement('a');
+                    link.href = sourceUrl;
+                    link.target = '_blank';
+                    link.rel = 'noopener noreferrer';
+                    link.textContent = 'Open link';
+                    sourceCell.append(link);
+                } else {
+                    sourceCell.textContent = 'Unavailable';
                 }
-                actions.append(summary, menu);
-                card.append(actions);
-                card.addEventListener('contextmenu', event => {
-                    if (event.target.closest('a,button,summary')) return;
-                    event.preventDefault();
-                    actions.open = true;
-                });
+
+                const actionsCell = document.createElement('td');
+                if (owned) {
+                    const actions = document.createElement('details');
+                    actions.className = 'resource-actions';
+                    const summary = document.createElement('summary');
+                    summary.textContent = 'Actions';
+                    const menu = document.createElement('div');
+                    menu.className = 'resource-action-menu';
+                    const addAction = (label, callback) => {
+                        const button = document.createElement('button');
+                        button.type = 'button';
+                        button.textContent = label;
+                        button.addEventListener('click', () => {
+                            actions.open = false;
+                            callback();
+                        });
+                        menu.append(button);
+                    };
+                    addAction(item.status === 'archived' ? 'Restore' : 'Archive', async () => {
+                        try {
+                            await api(`/resources/${encodeURIComponent(item.id)}/status`, {
+                                method: 'PATCH',
+                                body: JSON.stringify({ status: item.status === 'archived' ? 'active' : 'archived' })
+                            });
+                            await loadResources();
+                        } catch (error) {
+                            status(errorMessage, error.message, true);
+                            if (errorMessage) errorMessage.hidden = false;
+                        }
+                    });
+                    addAction('Edit', () => openResourceEditor(item));
+                    addAction('Delete', () => openResourceDelete(item));
+                    actions.append(summary, menu);
+                    actionsCell.append(actions);
+                } else {
+                    actionsCell.textContent = '—';
+                }
+
+                row.append(resourceCell, typeCell, visibilityCell, statusCell, addedCell, sourceCell, actionsCell);
+                tableBody.append(row);
             }
-            return card;
-        });
-        list.replaceChildren(...cards);
-        const count = document.querySelector('[data-resource-count]');
-        if (count) count.textContent = String(items.length);
-        const search = document.querySelector('[data-resource-search]');
-        const results = document.querySelector('[data-resource-results]');
-        const filter = () => {
-            const query = search?.value.trim().toLocaleLowerCase() || '';
-            let visible = 0;
-            cards.forEach(card => {
-                card.hidden = query.length > 0 && !card.textContent.toLocaleLowerCase().includes(query);
-                if (!card.hidden) visible++;
-            });
-            let empty = list.querySelector('[data-resource-empty]');
-            if (!empty) {
-                empty = document.createElement('p');
-                empty.className = 'empty-state';
-                empty.dataset.resourceEmpty = '';
-                list.append(empty);
-            }
-            empty.hidden = visible > 0;
-            empty.textContent = items.length
-                ? 'No resources match your search.'
-                : 'No public resources are available yet. Add one to start your learning shelf.';
-            if (results) results.textContent = `Showing ${visible} of ${items.length} resources`;
+
+            if (results) results.textContent = `Showing ${filtered.length} of ${items.length} resources`;
+            if (errorMessage) errorMessage.hidden = true;
         };
-        search?.addEventListener('input', filter);
-        filter();
+
+        if (search) search.oninput = renderRows;
+        if (filterControl) filterControl.onchange = renderRows;
+        renderRows();
     }
 
     async function loadResources() {
-        const response = await api('/resources');
-        renderResources(response.items || []);
+        const page = document.querySelector('[data-resources-page]');
+        const tableBody = page?.querySelector('[data-resource-rows]');
+        const results = page?.querySelector('[data-resource-results]');
+        const errorMessage = page?.querySelector('[data-resource-error]');
+        const refresh = document.querySelector('[data-resource-refresh]');
+        if (!page || !tableBody) return;
+
+        if (refresh) refresh.disabled = true;
+        if (errorMessage) errorMessage.hidden = true;
+        if (results) status(results, 'Loading resources…');
+        try {
+            const response = await api('/resources');
+            if (!Array.isArray(response.items)) throw new Error('The resource response was invalid.');
+            renderResources(response.items);
+        } catch (error) {
+            const row = document.createElement('tr');
+            const cell = document.createElement('td');
+            cell.colSpan = 7;
+            cell.className = 'resource-empty-cell';
+            cell.textContent = 'The resource library is temporarily unavailable.';
+            row.append(cell);
+            tableBody.replaceChildren(row);
+            status(results, 'Resources could not be loaded.', true);
+            if (errorMessage) {
+                errorMessage.textContent = `Unable to load resources: ${error.message}`;
+                errorMessage.hidden = false;
+            }
+            console.error('Unable to load resources:', error);
+        } finally {
+            if (refresh) refresh.disabled = false;
+        }
     }
 
     function openResourceEditor(resource = null) {
@@ -1334,9 +1531,9 @@
                 return;
             if (pageUrl === 'help') await initializeSupportChat();
             if (pageUrl === 'home') {
-                const [dashboard, requests, sessions] = await Promise.all([
+                const [dashboard, recommendations, sessions] = await Promise.all([
                     api('/dashboard'),
-                    api('/tutees'),
+                    api('/connect/recommendations?direction=tutors'),
                     api('/sessions')
                 ]);
                 const values = {
@@ -1346,7 +1543,7 @@
                     requests: dashboard.open_requests
                 };
                 Object.entries(values).forEach(([key, value]) => { const node = document.querySelector(`[data-home-stat="${key}"]`); if (node) node.textContent = value ?? 0; });
-                renderHomeRequests(requests.items || []);
+                renderHomeTutors(recommendations.items || []);
                 renderHomeSessions(sessions.items || []);
             }
             if (pageUrl === 'tutors') {
@@ -1385,12 +1582,16 @@
             }
 
             async function initializeResourcesPage() {
-                await loadResources();
-                const dialog = document.querySelector('[data-resource-dialog]');
+                const page = document.querySelector('[data-resources-page]');
+                if (!page) return;
+                const dialog = page.querySelector('[data-resource-dialog]');
                 const form = dialog?.querySelector('[data-resource-form]');
-                const deleteDialog = document.querySelector('[data-resource-delete-dialog]');
+                const deleteDialog = page.querySelector('[data-resource-delete-dialog]');
                 document.querySelectorAll('[data-resource-add]').forEach(button => {
                     button.addEventListener('click', () => openResourceEditor());
+                });
+                document.querySelector('[data-resource-refresh]')?.addEventListener('click', () => {
+                    void loadResources();
                 });
                 dialog?.querySelectorAll('[data-resource-dialog-close], [data-resource-dialog-cancel]').forEach(button => {
                     button.addEventListener('click', () => dialog.close());
@@ -1399,6 +1600,7 @@
                 form?.addEventListener('submit', event => {
                     event.preventDefault();
                 });
+                await loadResources();
             }
             if (pageUrl === 'analytics') await renderAnalytics();
             if (pageUrl === 'settings') {
@@ -1408,13 +1610,16 @@
         } catch (error) {
             const target = document.querySelector('.content');
             if (target) status(target.querySelector('.form-status'), error.message, true);
-            if (pageUrl === 'home') status(document.querySelector('[data-home-empty]'), 'Open student requests are unavailable right now.', true);
+            if (pageUrl === 'home') status(document.querySelector('[data-home-empty]'), 'Tutor recommendations are unavailable right now.', true);
             if (pageUrl === 'analytics') status(document.querySelector('[data-analytics-consent-status]'), error.message, true);
             if (pageUrl === 'settings') status(document.querySelector('[data-settings-status]'), error.message, true);
             if (pageUrl === 'resources') {
                 status(document.querySelector('[data-resource-results]'), 'Resources could not be loaded. Please try again later.', true);
-                const list = document.querySelector('[data-resource-list]');
-                if (list) list.textContent = 'The resource library is temporarily unavailable.';
+                const errorMessage = document.querySelector('[data-resource-error]');
+                if (errorMessage) {
+                    errorMessage.textContent = 'The resource library is temporarily unavailable. Please try again later.';
+                    errorMessage.hidden = false;
+                }
             }
             if (pageUrl === 'feedback') status(document.querySelector('[data-feedback-empty]'), 'Community feedback is unavailable right now.', true);
             if (pageUrl === 'sessions') {
@@ -1441,7 +1646,7 @@
             event.preventDefault();
             event.stopImmediatePropagation();
             const data = new FormData(form);
-            const subjects = [...form.elements.subjects.selectedOptions].map(option => option.value);
+            const subjects = [...form.querySelectorAll('[name="subjects"]:checked')].map(input => input.value);
             const submit = form.querySelector('[data-profile-onboarding-submit]');
             const formStatus = form.querySelector('[data-profile-onboarding-status]');
             if (subjects.length === 0) {
@@ -1782,18 +1987,30 @@
             }
             return;
         }
-        const vote = event.target.closest('[data-live-vote]');
+        const vote = event.target.closest('[data-live-vote][data-vote-type]');
         if (!vote) return;
         event.preventDefault();
         event.stopImmediatePropagation();
-        vote.disabled = true;
+        const card = vote.closest('.feedback-card');
+        const controls = card?.querySelectorAll('[data-live-vote][data-vote-type]');
+        const score = card?.querySelector('[data-vote-score]');
+        const voteType = vote.dataset.voteType;
+        const currentVote = [...(controls || [])].find(button => button.getAttribute('aria-pressed') === 'true')?.dataset.voteType;
+        if (!card || !controls || !score || !['up', 'down'].includes(voteType) || voteType === currentVote) return;
+        controls.forEach(button => { button.disabled = true; });
         try {
-            await api(`/feedback/${vote.dataset.liveVote}/votes`, { method: 'POST', body: '{}' });
-            vote.setAttribute('aria-pressed', 'true');
-            const count = vote.querySelector('[data-vote-count]');
-            if (count) count.textContent = String(Number(count.textContent || 0) + 1);
+            const route = voteType === 'down'
+                ? `/feedback/${vote.dataset.liveVote}/votes/down`
+                : `/feedback/${vote.dataset.liveVote}/votes`;
+            await api(route, { method: 'POST', body: '{}' });
+            controls.forEach(button => {
+                button.setAttribute('aria-pressed', String(button.dataset.voteType === voteType));
+                button.disabled = false;
+            });
+            const previousScore = Number(score.textContent || 0);
+            score.textContent = String(previousScore + (voteType === 'up' ? 1 : -1) - (currentVote === 'up' ? 1 : currentVote === 'down' ? -1 : 0));
         } catch (error) {
-            vote.disabled = false;
+            controls.forEach(button => { button.disabled = false; });
             status(document.querySelector('[data-feedback-status]'), error.message, true);
         }
     }, true);

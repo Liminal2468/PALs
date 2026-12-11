@@ -164,7 +164,7 @@ or shared secrets in YAML, source control, or logs.
 | POST | /api/v1/learning-requests | Creates a learning request |
 | DELETE | /api/v1/learning-requests/{id} | Deletes an owner's open request only when it has no linked session history; records an account audit |
 | GET | /api/v1/connect/recommendations | Returns ranked tutor or tutee recommendations for the current user's open 1-on-1 requests; accepts optional `requestId`; does not create connections |
-| POST | /api/v1/connect | Revalidates a ranked match and creates a scheduled pending session request; the invited peer must confirm it |
+| POST | /api/v1/connect | Revalidates a match and atomically claims its learning request while creating a pending session; only one active session request can claim it |
 | GET | /api/v1/rec-peer-tutor | Compatibility alias for tutor recommendations |
 | GET | /api/v1/rec-peer-tutee | Compatibility alias for tutee recommendations |
 | GET | /api/v1/recommended-peer-tutors | Legacy compatibility alias for recommendations |
@@ -211,7 +211,8 @@ DATETIME(3) values and requires the end not to precede the start.
 | PATCH | /api/v1/resources/{id}/moderation | Administrator/developer moderation update; records an approval, flag, or removal audit |
 | GET | /api/v1/feedback | Lists visible feedback posts and vote counts |
 | POST | /api/v1/feedback | Creates a feedback post |
-| POST | /api/v1/feedback/{id}/votes | Records an idempotent vote |
+| POST | /api/v1/feedback/{id}/votes | Records or changes the current user's up-vote |
+| POST | /api/v1/feedback/{id}/votes/down | Records or changes the current user's down-vote |
 | POST | /api/v1/support | Creates a support ticket for the current account |
 | POST | /api/v1/analytics/events | Records an allowlisted event only when active research consent exists; payload size and duration are bounded |
 | GET | /api/v1/analytics/consent | Returns whether the current account has active optional analytics consent |
@@ -232,11 +233,13 @@ only their own resources; edits return a resource to pending moderation.
 | Signup route | Not implemented; account provisioning currently occurs through the local school-email login façade |
 
 Recommendation reads are non-persistent. Creating a connection revalidates the
-match, records its recommendation and score, and creates a pending session with
-both participants. The invited participant confirms or declines the request;
-confirmation marks the learning request as matched. The developer-selected
-algorithm is process-local and returns to the weighted default when DBSERV
-restarts.
+match, records its recommendation and score, creates a pending session with
+both participants, and marks the learning request as matched so it disappears
+from open requests and cannot be claimed by another tutor. The invited
+participant confirms or declines the request. Cancelling the session reopens
+the learning request when no other session for it is active. The
+developer-selected algorithm is process-local and returns to the weighted
+default when DBSERV restarts.
 
 ## DBSERV internal API — /internal/v1
 
@@ -258,7 +261,7 @@ X-Pals-Host-Key; user-scoped routes also require X-Pals-Session.
 | GET/PATCH | /internal/v1/me | Reads or updates the current account/profile |
 | GET | /internal/v1/dashboard | Returns account dashboard aggregates |
 | GET | /internal/v1/connect/recommendations | Returns ranked tutor matches for a learner's open 1-on-1 requests; optional `direction=tutors` or `direction=tutees` selects the matching perspective |
-| POST | /internal/v1/connect | Revalidates request ownership and tutor eligibility or open-request offer context, then atomically creates the recommendation, scheduled session, participants, and session link |
+| POST | /internal/v1/connect | Revalidates request ownership and tutor eligibility or open-request offer context, then atomically claims the request and creates the recommendation, scheduled session, participants, and session link |
 | GET | /internal/v1/users | Lists accounts for admin/developer users |
 | PATCH | /internal/v1/users/{id} | Changes account status or tutor/tutee roles and records an account audit |
 | GET | /internal/v1/pages | Lists safe database-backed page metadata; non-privileged users receive enabled pages allowed for their role |
@@ -285,7 +288,8 @@ X-Pals-Host-Key; user-scoped routes also require X-Pals-Session.
 | PATCH | /internal/v1/resources/{id}/status | Changes the owner-controlled `active`/`archived` lifecycle field |
 | PATCH | /internal/v1/resources/{id}/moderation | Admin/developer moderation mutation with audit record |
 | GET/POST | /internal/v1/feedback | Feedback listing and creation |
-| POST | /internal/v1/feedback/{id}/votes | Records a feedback vote |
+| POST | /internal/v1/feedback/{id}/votes | Records or changes the current user's up-vote |
+| POST | /internal/v1/feedback/{id}/votes/down | Records or changes the current user's down-vote |
 | GET | /internal/v1/support/agents | Lists active, eligible teachers and administrators |
 | GET | /internal/v1/support/tickets | Lists support tickets belonging to the authenticated learner |
 | GET | /internal/v1/support/tickets/{id} | Reads a ticket thread only for its requester |
@@ -391,6 +395,7 @@ Active schema files are under database/schema/:
 | schema_v16_support_ticket_chat.sql | Adds ticket staff assignment and private threaded support messages |
 | schema_v17_user_management_retention.sql | Adds last activity, recoverable deletion metadata, and hashed one-time deletion challenges |
 | schema_v18_validator_developer_access.sql | Grants the four approved validator accounts temporary developer access through 2026-12-17 23:59:59 PHT |
+| schema_v19_feedback_downvotes.sql | Adds persistent up/down vote types; existing votes remain up-votes |
 
 These scripts are not applied automatically. The runtime dbpals account should
 retain application CRUD privileges; use a separate migration administrator to

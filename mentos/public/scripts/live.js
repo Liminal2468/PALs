@@ -426,6 +426,19 @@
         if (!list) return;
         const empty = document.querySelector('[data-tutor-empty]');
         const count = document.querySelector('[data-tutor-count]');
+        const entries = groupTutorRecommendations(items);
+        if (count) count.textContent = String(entries.length);
+        document.querySelectorAll('[data-open-learning-request]').forEach(button => { button.hidden = false; });
+        list.innerHTML = entries.map(({ item, subjects }) => recommendationCard(item, 'tutor', false, subjects)).join('');
+        hydrateTutorFavorites(list);
+        if (empty) {
+            empty.textContent = entries.length ? 'No tutors match those filters.' : 'No verified peer tutors match your open learning requests yet. Post a request to find a tutor.';
+            empty.hidden = entries.length > 0;
+        }
+        bindDirectoryFilter('tutor');
+    }
+
+    function groupTutorRecommendations(items) {
         const tutors = new Map();
         items.forEach(item => {
             const key = String(item.candidateUserId);
@@ -437,16 +450,7 @@
             if (Number(item.score) > Number(existing.item.score)) existing.item = item;
             if (item.subject && !existing.subjects.includes(item.subject)) existing.subjects.push(item.subject);
         });
-        const entries = [...tutors.values()];
-        if (count) count.textContent = String(entries.length);
-        document.querySelectorAll('[data-open-learning-request]').forEach(button => { button.hidden = false; });
-        list.innerHTML = entries.map(({ item, subjects }) => recommendationCard(item, 'tutor', false, subjects)).join('');
-        hydrateTutorFavorites(list);
-        if (empty) {
-            empty.textContent = entries.length ? 'No tutors match those filters.' : 'No verified peer tutors match your open learning requests yet. Post a request to find a tutor.';
-            empty.hidden = entries.length > 0;
-        }
-        bindDirectoryFilter('tutor');
+        return [...tutors.values()];
     }
 
     function renderTutees(items) {
@@ -478,18 +482,61 @@
         };
     }
 
-    function renderHomeRequests(items) {
+    function renderHomeTutors(items) {
         const list = document.querySelector('.home-tutor-grid');
         if (!list) return;
+        const entries = groupTutorRecommendations(items).slice(0, 4);
         const title = document.querySelector('#matchesTitle');
-        if (title) title.textContent = 'Open requests from students';
-        const description = list.closest('.home-section')?.querySelector('.topbar-sub');
-        if (description) description.textContent = 'Offer peer support to students looking for help.';
-        const browse = list.closest('.home-section')?.querySelector('[data-navigate="tutees"]');
-        if (browse) browse.textContent = 'Browse all requests';
-        list.innerHTML = items.length
-            ? items.slice(0, 4).map(item => recommendationCard(asTuteeRecommendation(item), 'tutee', true)).join('')
-            : '<p class="empty-state" data-home-empty>No open student requests right now. You can still find a tutor or post a learning request.</p>';
+        if (title) title.textContent = 'Recommended peer tutors';
+        const section = list.closest('.home-section');
+        section?.querySelectorAll('[data-home-filter]').forEach(button => {
+            const isAll = button.dataset.homeFilter === 'all';
+            button.classList.toggle('active', isAll);
+            button.setAttribute('aria-pressed', String(isAll));
+        });
+        const description = section?.querySelector('.topbar-sub');
+        if (description) description.textContent = 'Browse tutors recommended from your learning requests.';
+        const browse = section?.querySelector('[data-navigate="tutors"]');
+        if (browse) browse.textContent = 'Browse tutors';
+        const filters = section?.querySelector('.home-filters');
+        if (filters) filters.setAttribute('aria-label', 'Filter tutor matches by subject');
+        list.innerHTML = entries.map(({ item, subjects }) => recommendationCard(item, 'tutor', true, subjects)).join('');
+        const empty = document.createElement('p');
+        empty.className = 'empty-state';
+        empty.dataset.homeEmpty = '';
+        empty.hidden = entries.length > 0;
+        empty.textContent = entries.length
+            ? 'No tutors match this subject yet.'
+            : 'No verified peer tutors match your open learning requests yet. Post a request to find tutor matches.';
+        list.append(empty);
+        bindHomeTutorFilters();
+    }
+
+    function bindHomeTutorFilters() {
+        document.querySelectorAll('[data-home-filter]').forEach(button => {
+            if (button.dataset.homeFilterBound) return;
+            button.dataset.homeFilterBound = 'true';
+            button.addEventListener('click', () => {
+                const selected = button.dataset.homeFilter || 'all';
+                document.querySelectorAll('[data-home-filter]').forEach(filter => {
+                    const isSelected = filter === button;
+                    filter.classList.toggle('active', isSelected);
+                    filter.setAttribute('aria-pressed', String(isSelected));
+                });
+                const cards = [...document.querySelectorAll('.home-tutor-grid [data-home-tutor]')];
+                const visible = cards.filter(card => {
+                    const matches = selected === 'all' || (card.dataset.subjects || '').split(',').includes(selected);
+                    card.hidden = !matches;
+                    return matches;
+                }).length;
+                const empty = document.querySelector('[data-home-empty]');
+                if (empty) {
+                    empty.hidden = visible > 0;
+                    if (cards.length && visible === 0)
+                        empty.textContent = `No recommended tutors match ${button.textContent.trim()} yet.`;
+                }
+            });
+        });
     }
 
     function bindDirectoryFilter(kind) {
@@ -752,8 +799,11 @@
         const list = document.querySelector('[data-feedback-list]');
         if (!list) return;
         list.innerHTML = items.length ? items.map(item => {
-            const voted = item.voted_by_current_user === true || item.voted_by_current_user === 1;
-            return `<article class="feedback-card" data-feedback-id="${escapeHtml(item.id)}" data-category="${escapeHtml(item.category)}"><button class="feedback-vote" type="button" data-feedback-vote data-live-vote="${escapeHtml(item.id)}" aria-pressed="${voted}" ${voted ? 'disabled' : ''} aria-label="Vote for ${escapeHtml(item.title)}"><span aria-hidden="true">▲</span><strong data-vote-count>${escapeHtml(item.votes || 0)}</strong><span>votes</span></button><div class="feedback-card-body"><div class="feedback-card-meta"><span class="tag blue">${escapeHtml(item.category)}</span></div><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(item.description)}</p><div class="feedback-card-footer">Posted by ${escapeHtml(item.author || 'PALs user')}</div></div></article>`;
+            const userVote = item.user_vote_type || (item.voted_by_current_user === true || item.voted_by_current_user === 1 ? 'up' : '');
+            const upvotes = Number(item.upvotes || 0);
+            const downvotes = Number(item.downvotes || 0);
+            const score = upvotes - downvotes;
+            return `<article class="feedback-card" data-feedback-id="${escapeHtml(item.id)}" data-category="${escapeHtml(item.category)}"><div class="feedback-vote-controls" role="group" aria-label="Vote for ${escapeHtml(item.title)}"><button class="feedback-vote feedback-vote-up" type="button" data-live-vote="${escapeHtml(item.id)}" data-vote-type="up" aria-pressed="${userVote === 'up'}" aria-label="Upvote ${escapeHtml(item.title)}"><span aria-hidden="true">▲</span></button><strong class="feedback-vote-score" data-vote-score aria-label="Net votes">${escapeHtml(score)}</strong><button class="feedback-vote feedback-vote-down" type="button" data-live-vote="${escapeHtml(item.id)}" data-vote-type="down" aria-pressed="${userVote === 'down'}" aria-label="Downvote ${escapeHtml(item.title)}"><span aria-hidden="true">▼</span></button></div><div class="feedback-card-body"><div class="feedback-card-meta"><span class="tag blue">${escapeHtml(item.category)}</span></div><h3>${escapeHtml(item.title)}</h3><p>${escapeHtml(item.description)}</p><div class="feedback-card-footer">Posted by ${escapeHtml(item.author || 'PALs user')}</div></div></article>`;
         }).join('') : '';
         list.insertAdjacentHTML('beforeend', '<p class="empty-state" data-feedback-empty hidden>No feedback posts yet.</p>');
         const count = document.querySelector('[data-feedback-count]');
@@ -1481,9 +1531,9 @@
                 return;
             if (pageUrl === 'help') await initializeSupportChat();
             if (pageUrl === 'home') {
-                const [dashboard, requests, sessions] = await Promise.all([
+                const [dashboard, recommendations, sessions] = await Promise.all([
                     api('/dashboard'),
-                    api('/tutees'),
+                    api('/connect/recommendations?direction=tutors'),
                     api('/sessions')
                 ]);
                 const values = {
@@ -1493,7 +1543,7 @@
                     requests: dashboard.open_requests
                 };
                 Object.entries(values).forEach(([key, value]) => { const node = document.querySelector(`[data-home-stat="${key}"]`); if (node) node.textContent = value ?? 0; });
-                renderHomeRequests(requests.items || []);
+                renderHomeTutors(recommendations.items || []);
                 renderHomeSessions(sessions.items || []);
             }
             if (pageUrl === 'tutors') {
@@ -1560,7 +1610,7 @@
         } catch (error) {
             const target = document.querySelector('.content');
             if (target) status(target.querySelector('.form-status'), error.message, true);
-            if (pageUrl === 'home') status(document.querySelector('[data-home-empty]'), 'Open student requests are unavailable right now.', true);
+            if (pageUrl === 'home') status(document.querySelector('[data-home-empty]'), 'Tutor recommendations are unavailable right now.', true);
             if (pageUrl === 'analytics') status(document.querySelector('[data-analytics-consent-status]'), error.message, true);
             if (pageUrl === 'settings') status(document.querySelector('[data-settings-status]'), error.message, true);
             if (pageUrl === 'resources') {
@@ -1937,18 +1987,30 @@
             }
             return;
         }
-        const vote = event.target.closest('[data-live-vote]');
+        const vote = event.target.closest('[data-live-vote][data-vote-type]');
         if (!vote) return;
         event.preventDefault();
         event.stopImmediatePropagation();
-        vote.disabled = true;
+        const card = vote.closest('.feedback-card');
+        const controls = card?.querySelectorAll('[data-live-vote][data-vote-type]');
+        const score = card?.querySelector('[data-vote-score]');
+        const voteType = vote.dataset.voteType;
+        const currentVote = [...(controls || [])].find(button => button.getAttribute('aria-pressed') === 'true')?.dataset.voteType;
+        if (!card || !controls || !score || !['up', 'down'].includes(voteType) || voteType === currentVote) return;
+        controls.forEach(button => { button.disabled = true; });
         try {
-            await api(`/feedback/${vote.dataset.liveVote}/votes`, { method: 'POST', body: '{}' });
-            vote.setAttribute('aria-pressed', 'true');
-            const count = vote.querySelector('[data-vote-count]');
-            if (count) count.textContent = String(Number(count.textContent || 0) + 1);
+            const route = voteType === 'down'
+                ? `/feedback/${vote.dataset.liveVote}/votes/down`
+                : `/feedback/${vote.dataset.liveVote}/votes`;
+            await api(route, { method: 'POST', body: '{}' });
+            controls.forEach(button => {
+                button.setAttribute('aria-pressed', String(button.dataset.voteType === voteType));
+                button.disabled = false;
+            });
+            const previousScore = Number(score.textContent || 0);
+            score.textContent = String(previousScore + (voteType === 'up' ? 1 : -1) - (currentVote === 'up' ? 1 : currentVote === 'down' ? -1 : 0));
         } catch (error) {
-            vote.disabled = false;
+            controls.forEach(button => { button.disabled = false; });
             status(document.querySelector('[data-feedback-status]'), error.message, true);
         }
     }, true);
