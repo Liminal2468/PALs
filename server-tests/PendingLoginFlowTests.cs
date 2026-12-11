@@ -42,7 +42,7 @@ public sealed class PendingLoginFlowTests
     }
 
     [Fact]
-    public void UsedCodeCannotVerifyAnotherLoginDuringThirtySecondCooldown()
+    public void UsedCodeCannotVerifyAnotherLoginDuringSixtySecondCooldown()
     {
         var clock = new MutableTimeProvider(DateTimeOffset.Parse("2026-12-01T00:00:00Z"));
         var store = new PendingLoginStore(CreateConfig(), clock, () => "123456");
@@ -50,6 +50,7 @@ public sealed class PendingLoginFlowTests
             ?? throw new InvalidOperationException("The pending login could not be created.");
         Assert.Equal(PendingLoginVerificationStatus.Verified, store.Verify(first.AttemptId, first.Code).Status);
 
+        clock.Advance(TimeSpan.FromSeconds(30));
         var second = store.Create("student.123456@cubao.sti.edu.ph", termsAccepted: true)
             ?? throw new InvalidOperationException("The pending login could not be created.");
         clock.Advance(TimeSpan.FromSeconds(29));

@@ -305,7 +305,7 @@
             text-align: center;
         }
 
-        @media (max-width: 760px) {
+        @@media (max-width: 760px) {
             main {
                 grid-template-columns: 1fr;
                 gap: 30px;
@@ -316,7 +316,7 @@
             }
         }
 
-        @media (max-width: 560px) {
+        @@media (max-width: 560px) {
             .site-header {
                 min-height: 66px;
                 gap: 12px;
@@ -424,8 +424,8 @@
                 </div>
                 <div class="form-field">
                     <label for="supportEmail">School email</label>
-                    <input id="supportEmail" name="email" type="email" autocomplete="email" placeholder="name@cubao.sti.edu.ph" aria-describedby="emailHint" required>
-                    <p class="form-hint" id="emailHint">Use your official @cubao.sti.edu.ph account.</p>
+                    <input id="supportEmail" name="email" type="email" autocomplete="email" placeholder="name@@cubao.sti.edu.ph" aria-describedby="emailHint" required>
+                    <p class="form-hint" id="emailHint">Use your official @@cubao.sti.edu.ph account.</p>
                 </div>
                 <div class="form-field">
                     <label for="supportTopic">What do you need help with?</label>
@@ -464,8 +464,8 @@
             event.preventDefault();
             const email = supportEmail.value.trim();
 
-            if (!supportEmail.validity.valid || !email.toLowerCase().endsWith("@cubao.sti.edu.ph")) {
-                supportEmail.setCustomValidity("Use a valid @cubao.sti.edu.ph school email.");
+            if (!supportEmail.validity.valid || !email.toLowerCase().endsWith("@@cubao.sti.edu.ph")) {
+                supportEmail.setCustomValidity("Use a valid @@cubao.sti.edu.ph school email.");
                 supportEmail.reportValidity();
                 return;
             }

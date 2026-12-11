@@ -49,11 +49,13 @@ matches to their own requests. Students can use both perspectives from the
 same account; accounts use the same interface and no longer have mode-switch
 controls.
 
-`/admin` serves the developer interface from Mentos's `admin-interface/`
-directory. Dashboard pages and dashboard-only assets are served only after
-Mentos verifies a trusted developer session through DBSERV's `/dev/session`
-endpoint. Identity cookies are forwarded only to DBSERV and scoped to `/admin`
-in the browser.
+`/admin` serves the developer interface through compiled Razor views in
+`Views/Admin/`, with static assets in `admin/`. The public `/admin/*.html`
+routes remain compatible with the existing dashboard navigation and fragment
+loader. Dashboard pages and dashboard-only assets are served only after Mentos
+verifies a trusted developer session through DBSERV's `/dev/session` endpoint.
+Identity cookies are forwarded only to DBSERV and scoped to `/admin` in the
+browser.
 
 Requests, reports, and chat moderation use explicit same-origin Mentos routes
 under `/admin/api/`; Mentos maps the dashboard's allowlisted menu API paths to

@@ -16,7 +16,7 @@
     <None Update="public/**/*"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" />
-    <None Update="admin-interface/**/*"
+    <None Update="admin/**/*"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

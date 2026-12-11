@@ -29,7 +29,7 @@ public sealed class AdminProxyController(
     HostDbservClient dbserv,
     RequestTelemetryStore telemetry,
     ILogger<AdminProxyController> logger,
-    IWebHostEnvironment environment) : ControllerBase
+    IWebHostEnvironment environment) : Controller
 {
     private static readonly HashSet<string> DeveloperLovesCookies =
         ["palsys_identity", "pals_mfa_pending"];
@@ -217,7 +217,10 @@ public sealed class AdminProxyController(
                 return sessionError;
         }
 
-        var file = environment.ContentRootFileProvider.GetFileInfo($"admin-interface/{path}");
+        if (path.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
+            return View($"~/Views/Admin/{path[..^5]}.cshtml");
+
+        var file = environment.ContentRootFileProvider.GetFileInfo($"admin/{path}");
         if (!file.Exists || file.IsDirectory)
             return NotFound();
         if (!ContentTypes.TryGetContentType(file.Name, out var contentType))
