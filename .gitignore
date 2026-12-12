@@ -37,4 +37,7 @@ server-tests/bin
 server-tests/email-smoke/bin
 bindoc/re-group/*
 bindoc/re-group
+!bindoc/re-group/
+!bindoc/re-group/g2/
+!bindoc/re-group/g2/**
 

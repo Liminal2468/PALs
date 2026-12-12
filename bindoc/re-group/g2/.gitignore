@@ -1,0 +1,5 @@
+node_modules/
+src/database/db/sec.db
+src/database/db/sec.db-shm
+src/database/db/sec.db-wal
+dist/

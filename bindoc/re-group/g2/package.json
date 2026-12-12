@@ -1,0 +1,29 @@
+{
+  "name": "cysec",
+  "version": "0.1.0",
+  "description": "Argon2id password verification API backed by SQLite",
+  "license": "MIT",
+  "author": "KeiNerokami",
+  "type": "commonjs",
+  "main": "app.js",
+  "scripts": {
+    "dev": "node app.js",
+    "dev:vite": "vite --host 127.0.0.1",
+    "start": "node app.js",
+    "build": "vite build",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "argon2": "^0.45.2",
+    "better-sqlite3": "^13.2.0",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6"
+  },
+  "devDependencies": {
+    "vite": "^8.4.2"
+  },
+  "allowScripts": {
+    "argon2@0.45.2": true,
+    "better-sqlite3@13.2.0": true
+  }
+}
