@@ -1670,6 +1670,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         const form = page.querySelector('[data-announcement-form]');
         const formStatus = page.querySelector('[data-announcement-status]');
         const submit = page.querySelector('[data-announcement-submit]');
+        const maintenanceForm = page.querySelector('[data-maintenance-form]');
+        const maintenanceStatus = page.querySelector('[data-maintenance-status]');
+        const maintenanceSubmit = page.querySelector('[data-maintenance-submit]');
+        const maintenanceCalendar = page.querySelector('[data-maintenance-calendar]');
+        const maintenanceTime = page.querySelector('[data-maintenance-time]');
+        const maintenanceExpiryDate = page.querySelector('[data-maintenance-expiry-date]');
+        const maintenanceExpiryTime = page.querySelector('[data-maintenance-expiry-time]');
+        const maintenanceNoticeList = page.querySelector('[data-maintenance-notice-list]');
         const workspaceButtons = [...page.querySelectorAll('[data-support-workspace-view]')];
         const ticketList = page.querySelector('[data-admin-support-ticket-list]');
         const ticketCount = page.querySelector('[data-support-ticket-count]');
@@ -1689,6 +1697,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             calls: '/chat/moderation/calls',
             violations: '/chat/moderation/violations',
             announcements: '/chat/announcements',
+            maintenance: '/chat/maintenance',
         };
         const columns = { logs: 6, calls: 7, violations: 6 };
         let activeTab = 'logs';
@@ -1696,6 +1705,160 @@ document.addEventListener('DOMContentLoaded', async () => {
         let selectedTicketId = null;
         let loadingTickets = false;
         let ticketThreadRequest = 0;
+        let maintenanceNotices = [];
+        let loadingMaintenanceNotices = false;
+        let selectedMaintenanceDate = '';
+        const todayParts = phtCalendarDateKey(new Date()).split('-').map(Number);
+        let displayedMaintenanceMonth = new Date(Date.UTC(todayParts[0], todayParts[1] - 1, 1));
+        const maintenanceMonthLabel = maintenanceCalendar.querySelector('[data-maintenance-calendar-month]');
+        const maintenanceDaysGrid = maintenanceCalendar.querySelector('[data-maintenance-calendar-days]');
+        const maintenanceSelectionLabel = maintenanceCalendar.querySelector('[data-maintenance-calendar-selection]');
+
+        function phtCalendarDateKey(date) {
+            const parts = new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'Asia/Manila',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit',
+            }).formatToParts(date);
+            const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+            return `${values.year}-${values.month}-${values.day}`;
+        }
+
+        function maintenanceDateFromKey(value) {
+            const [year, month, day] = value.split('-').map(Number);
+            return new Date(Date.UTC(year, month - 1, day));
+        }
+
+        function formatPhtCalendarDate(date, options) {
+            return new Intl.DateTimeFormat(undefined, {
+                timeZone: 'Asia/Manila',
+                ...options,
+            }).format(date);
+        }
+
+        function formatPhtMaintenanceTimestamp(value) {
+            const date = new Date(value);
+            if (Number.isNaN(date.getTime())) throw new Error('A maintenance notice has an invalid timestamp.');
+            return new Intl.DateTimeFormat(undefined, {
+                timeZone: 'Asia/Manila',
+                dateStyle: 'medium',
+                timeStyle: 'short',
+            }).format(date) + ' PHT';
+        }
+
+        function renderMaintenanceCalendar() {
+            const year = displayedMaintenanceMonth.getUTCFullYear();
+            const month = displayedMaintenanceMonth.getUTCMonth();
+            const monthDate = new Date(Date.UTC(year, month, 1));
+            const todayKey = phtCalendarDateKey(new Date());
+            maintenanceMonthLabel.textContent = formatPhtCalendarDate(monthDate, { month: 'long', year: 'numeric' });
+            maintenanceDaysGrid.replaceChildren();
+
+            const firstDayIndex = (new Date(Date.UTC(year, month, 1)).getUTCDay() + 6) % 7;
+            const totalDays = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+            const rows = Math.ceil((firstDayIndex + totalDays) / 7);
+            maintenanceDaysGrid.style.gridTemplateRows = `repeat(${rows}, minmax(56px, 1fr))`;
+            for (let index = 0; index < firstDayIndex; index++) {
+                const empty = document.createElement('span');
+                empty.className = 'session-calendar-empty';
+                empty.setAttribute('aria-hidden', 'true');
+                maintenanceDaysGrid.append(empty);
+            }
+
+            const noticeCounts = new Map();
+            for (const notice of maintenanceNotices) {
+                const date = new Date(notice.maintenance_at_utc);
+                if (Number.isNaN(date.getTime())) throw new Error('A maintenance notice has an invalid timestamp.');
+                const dateKey = phtCalendarDateKey(date);
+                noticeCounts.set(dateKey, (noticeCounts.get(dateKey) || 0) + 1);
+            }
+
+            for (let day = 1; day <= totalDays; day++) {
+                const dateKey = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                const date = maintenanceDateFromKey(dateKey);
+                const count = noticeCounts.get(dateKey) || 0;
+                const button = document.createElement('button');
+                button.className = 'session-calendar-day';
+                button.type = 'button';
+                button.dataset.calendarDate = dateKey;
+                button.setAttribute('aria-pressed', String(selectedMaintenanceDate === dateKey));
+                button.setAttribute('aria-label',
+                    `${formatPhtCalendarDate(date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}, ` +
+                    `${count} ${count === 1 ? 'maintenance notice' : 'maintenance notices'}`);
+                button.disabled = dateKey < todayKey;
+                if (dateKey === todayKey) button.classList.add('is-today');
+                if (selectedMaintenanceDate === dateKey) button.classList.add('is-selected');
+                if (count > 0) button.classList.add('has-sessions');
+
+                const number = document.createElement('span');
+                number.className = 'session-calendar-day-number';
+                number.textContent = String(day);
+                button.append(number);
+                if (count > 0) {
+                    const eventCount = document.createElement('span');
+                    eventCount.className = 'session-calendar-event-count';
+                    eventCount.textContent = `${count} ${count === 1 ? 'notice' : 'notices'}`;
+                    button.append(eventCount);
+                }
+
+                button.addEventListener('click', () => selectMaintenanceDate(dateKey, true));
+                maintenanceDaysGrid.append(button);
+            }
+
+            const filledCells = firstDayIndex + totalDays;
+            for (let index = filledCells; index < rows * 7; index++) {
+                const empty = document.createElement('span');
+                empty.className = 'session-calendar-empty';
+                empty.setAttribute('aria-hidden', 'true');
+                maintenanceDaysGrid.append(empty);
+            }
+        }
+
+        function selectMaintenanceDate(dateKey, moveFocus = false) {
+            selectedMaintenanceDate = dateKey;
+            maintenanceCalendar.dataset.selectedDate = dateKey;
+            if (!maintenanceExpiryDate.value) maintenanceExpiryDate.value = dateKey;
+            if (!maintenanceExpiryTime.value && maintenanceTime.value) maintenanceExpiryTime.value = maintenanceTime.value;
+            const date = maintenanceDateFromKey(dateKey);
+            maintenanceSelectionLabel.textContent =
+                `Expected maintenance ${formatPhtCalendarDate(date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}` +
+                `${maintenanceTime.value ? ` at ${maintenanceTime.value}` : ''} PHT.`;
+            renderMaintenanceCalendar();
+            if (moveFocus)
+                maintenanceDaysGrid.querySelector(`[data-calendar-date="${dateKey}"]`)?.focus();
+        }
+
+        maintenanceCalendar.querySelector('[data-maintenance-calendar-prev]').addEventListener('click', () => {
+            displayedMaintenanceMonth = new Date(Date.UTC(
+                displayedMaintenanceMonth.getUTCFullYear(),
+                displayedMaintenanceMonth.getUTCMonth() - 1,
+                1));
+            renderMaintenanceCalendar();
+        });
+        maintenanceCalendar.querySelector('[data-maintenance-calendar-next]').addEventListener('click', () => {
+            displayedMaintenanceMonth = new Date(Date.UTC(
+                displayedMaintenanceMonth.getUTCFullYear(),
+                displayedMaintenanceMonth.getUTCMonth() + 1,
+                1));
+            renderMaintenanceCalendar();
+        });
+        maintenanceCalendar.querySelector('[data-maintenance-calendar-today]').addEventListener('click', () => {
+            const todayKey = phtCalendarDateKey(new Date());
+            const todayParts = todayKey.split('-').map(Number);
+            displayedMaintenanceMonth = new Date(Date.UTC(todayParts[0], todayParts[1] - 1, 1));
+            selectMaintenanceDate(todayKey, true);
+        });
+        maintenanceTime.addEventListener('change', () => {
+            if (selectedMaintenanceDate) selectMaintenanceDate(selectedMaintenanceDate);
+        });
+        maintenanceExpiryDate.addEventListener('change', () => {
+            maintenanceExpiryDate.setCustomValidity('');
+        });
+        maintenanceExpiryTime.addEventListener('change', () => {
+            maintenanceExpiryTime.setCustomValidity('');
+        });
+        renderMaintenanceCalendar();
 
         const makeRow = values => {
             const row = document.createElement('tr');
@@ -1797,6 +1960,60 @@ document.addEventListener('DOMContentLoaded', async () => {
                 cell.textContent = `No ${name === 'calls' ? 'chat API calls' : name} found.`;
                 row.append(cell);
                 tableBody.append(row);
+            }
+        };
+
+        const renderMaintenanceNotices = items => {
+            maintenanceNoticeList.replaceChildren();
+            if (!items.length) {
+                const empty = document.createElement('p');
+                empty.className = 'support-chat-empty';
+                empty.textContent = 'No maintenance notices yet.';
+                maintenanceNoticeList.append(empty);
+                return;
+            }
+
+            maintenanceNoticeList.replaceChildren(...items.map(item => {
+                const article = document.createElement('article');
+                article.className = 'maintenance-notice-history-item';
+                const header = document.createElement('header');
+                const author = document.createElement('strong');
+                author.textContent = `Developer: ${item.author_name || 'PALs staff'}`;
+                const state = document.createElement('span');
+                state.dataset.noticeStatus = item.notice_status || 'published';
+                state.textContent = item.notice_status || 'published';
+                header.append(author, state);
+                const message = document.createElement('p');
+                message.textContent = item.message_body || '';
+                const maintenance = document.createElement('small');
+                maintenance.textContent = `Maintenance: ${formatPhtMaintenanceTimestamp(item.maintenance_at_utc)}`;
+                const expiry = document.createElement('small');
+                expiry.textContent = `Notice expiry: ${formatPhtMaintenanceTimestamp(item.expires_at_utc)}`;
+                article.append(header, message, maintenance, expiry);
+                return article;
+            }));
+        };
+
+        const loadMaintenanceNotices = async () => {
+            if (loadingMaintenanceNotices) return;
+            loadingMaintenanceNotices = true;
+            try {
+                const response = await fetch(hostApiRoute(endpoints.maintenance), { cache: 'no-store' });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(result?.error?.message || `HTTP ${response.status}`);
+                if (!Array.isArray(result?.items)) throw new Error('The maintenance notice response was invalid.');
+                maintenanceNotices = result.items;
+                renderMaintenanceNotices(maintenanceNotices);
+                renderMaintenanceCalendar();
+            } catch (loadError) {
+                const message = document.createElement('p');
+                message.className = 'support-chat-empty form-status-error';
+                message.textContent = `Maintenance notices are unavailable: ${loadError.message}`;
+                maintenanceNoticeList.replaceChildren(message);
+                setFormStatus(maintenanceStatus, `Unable to load maintenance notices: ${loadError.message}`, true);
+                console.error('Unable to load developer maintenance notices:', loadError);
+            } finally {
+                loadingMaintenanceNotices = false;
             }
         };
 
@@ -1973,7 +2190,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             announcementsView.hidden = view !== 'announcements';
             inboxView.hidden = view !== 'tickets';
             ticketList.hidden = view !== 'tickets';
-            if (view === 'announcements') void loadTab('announcements');
+            if (view === 'announcements') {
+                void loadTab('announcements');
+                void loadMaintenanceNotices();
+            }
             else void loadSupportTickets();
         };
 
@@ -1988,6 +2208,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 panel.hidden = panel.dataset.chatPanel !== name;
             });
             void loadTab(name);
+            if (name === 'announcements') void loadMaintenanceNotices();
             if (name === 'announcements' && activeWorkspaceView === 'tickets') void loadSupportTickets();
         };
 
@@ -2006,8 +2227,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             button.addEventListener('click', () => selectWorkspaceView(button.dataset.supportWorkspaceView));
         });
         refresh.addEventListener('click', () => {
-            if (activeTab === 'announcements' && activeWorkspaceView === 'tickets') void loadSupportTickets();
-            else void loadTab();
+            if (activeTab === 'announcements' && activeWorkspaceView === 'tickets') {
+                void loadSupportTickets();
+            } else {
+                void loadTab();
+                if (activeTab === 'announcements') void loadMaintenanceNotices();
+            }
         });
         form.addEventListener('submit', async event => {
             event.preventDefault();
@@ -2031,6 +2256,53 @@ document.addEventListener('DOMContentLoaded', async () => {
                 console.error('Unable to publish system announcement:', publishError);
             } finally {
                 submit.disabled = false;
+            }
+        });
+        maintenanceForm.addEventListener('submit', async event => {
+            event.preventDefault();
+            const message = maintenanceForm.elements.message.value.trim();
+            const maintenanceAt = selectedMaintenanceDate && maintenanceTime.value
+                ? new Date(`${selectedMaintenanceDate}T${maintenanceTime.value}:00+08:00`)
+                : null;
+            const expiresAt = maintenanceExpiryDate.value && maintenanceExpiryTime.value
+                ? new Date(`${maintenanceExpiryDate.value}T${maintenanceExpiryTime.value}:00+08:00`)
+                : null;
+            if (!message || !maintenanceAt || !expiresAt
+                || Number.isNaN(maintenanceAt.getTime()) || Number.isNaN(expiresAt.getTime())) {
+                setFormStatus(maintenanceStatus, 'Enter the notice text, select a maintenance date and time, and choose an expiry.', true);
+                return;
+            }
+            if (maintenanceAt.getTime() <= Date.now() || expiresAt.getTime() <= Date.now()) {
+                setFormStatus(maintenanceStatus, 'Maintenance and notice expiry times must be in the future (PHT).', true);
+                return;
+            }
+
+            maintenanceSubmit.disabled = true;
+            setFormStatus(maintenanceStatus, 'Publishing maintenance notice…');
+            try {
+                const response = await fetch(hostApiRoute(endpoints.maintenance), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        message,
+                        maintenanceAt: maintenanceAt.toISOString(),
+                        expiresAt: expiresAt.toISOString(),
+                    }),
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(result?.error?.message || `HTTP ${response.status}`);
+                maintenanceForm.reset();
+                selectedMaintenanceDate = '';
+                delete maintenanceCalendar.dataset.selectedDate;
+                maintenanceSelectionLabel.textContent = 'Select the expected maintenance date.';
+                renderMaintenanceCalendar();
+                setFormStatus(maintenanceStatus, 'Maintenance notice published.');
+                await loadMaintenanceNotices();
+            } catch (publishError) {
+                setFormStatus(maintenanceStatus, `Unable to publish: ${publishError.message}`, true);
+                console.error('Unable to publish maintenance notice:', publishError);
+            } finally {
+                maintenanceSubmit.disabled = false;
             }
         });
         replyForm.addEventListener('submit', async event => {

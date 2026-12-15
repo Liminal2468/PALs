@@ -65,6 +65,14 @@ public sealed class AdminProxyController(
     public Task<IActionResult> Requests(CancellationToken cancellationToken) =>
         ProxyAsync("dev/requests", cancellationToken);
 
+    [HttpGet("/admin/api/notifications")]
+    public Task<IActionResult> Notifications(CancellationToken cancellationToken) =>
+        ProxyAsync("dev/notifications", cancellationToken);
+
+    [HttpPatch("/admin/api/notifications/{id:long}/read")]
+    public Task<IActionResult> MarkNotificationRead(long id, CancellationToken cancellationToken) =>
+        ProxyAsync($"dev/notifications/{id}/read", cancellationToken);
+
     [HttpGet("/admin/api/telemetry")]
     public async Task<IActionResult> Telemetry(CancellationToken cancellationToken)
     {
@@ -115,6 +123,15 @@ public sealed class AdminProxyController(
     [HttpPost("/admin/api/chat/announcements")]
     public Task<IActionResult> ChatAnnouncements(CancellationToken cancellationToken) =>
         ProxyAsync("dev/chat/announcements", cancellationToken);
+
+    [HttpGet("/admin/api/chat/maintenance")]
+    [HttpPost("/admin/api/chat/maintenance")]
+    public Task<IActionResult> ChatMaintenanceNotices(CancellationToken cancellationToken) =>
+        ProxyAsync("dev/chat/maintenance", cancellationToken);
+
+    [HttpGet("/admin/api/chat/maintenance/{id:long}")]
+    public Task<IActionResult> ChatMaintenanceNotice(long id, CancellationToken cancellationToken) =>
+        ProxyAsync($"dev/chat/maintenance/{id}", cancellationToken);
 
     [HttpGet("/admin/api/support/tickets")]
     public Task<IActionResult> SupportTickets(CancellationToken cancellationToken) =>

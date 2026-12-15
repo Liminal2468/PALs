@@ -40,4 +40,18 @@ bindoc/re-group
 !bindoc/re-group/
 !bindoc/re-group/g2/
 !bindoc/re-group/g2/**
-
+.vscode
+app
+# !app/pals/
+# app/pals/*
+# !app/pals/android/
+# !app/pals/android/**
+# !app/pals/lib/
+# !app/pals/lib/**
+# !app/pals/test/
+# !app/pals/test/**
+# !app/pals/pubspec.yaml
+# !app/pals/pubspec.lock
+# !app/pals/analysis_options.yaml
+# !app/pals/README.md
+# !app/pals/.metadata

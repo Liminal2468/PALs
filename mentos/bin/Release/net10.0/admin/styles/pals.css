@@ -884,6 +884,226 @@ main{
     background:var(--bg-card);
 }
 .announcement-form.support-chat-composer{margin:0 14px 14px}
+.maintenance-scheduler{
+    margin:20px 14px;
+    padding:16px;
+    border:1px solid var(--border);
+    border-radius:12px;
+    background:var(--bg-stat);
+}
+.maintenance-scheduler .section-header{margin-bottom:14px}
+.maintenance-scheduler-grid{
+    display:grid;
+    grid-template-columns:minmax(0,1.15fr) minmax(280px,.85fr);
+    align-items:start;
+    gap:14px;
+}
+.maintenance-calendar.panel{
+    margin:0;
+    padding:14px;
+    border:1px solid var(--border);
+    border-radius:9px;
+    background:var(--bg-card);
+    color:var(--text-primary);
+}
+.maintenance-calendar .session-calendar-header,
+.maintenance-calendar .session-calendar-controls,
+.maintenance-calendar .session-calendar-footer,
+.maintenance-calendar .session-calendar-legend{
+    display:flex;
+    align-items:center;
+}
+.maintenance-calendar .session-calendar-header{
+    justify-content:space-between;
+    gap:12px;
+    margin-bottom:12px;
+}
+.maintenance-calendar .session-calendar-header .section-title{
+    margin:0;
+    color:var(--text-primary);
+    font-size:14px;
+}
+.maintenance-calendar .session-calendar-caption{
+    margin:4px 0 0;
+    color:var(--text-secondary);
+    font-size:10px;
+}
+.maintenance-calendar .session-calendar-controls{gap:6px}
+.maintenance-calendar .session-calendar-controls h3{
+    min-width:118px;
+    margin:0;
+    color:var(--text-primary);
+    font-size:12px;
+    text-align:center;
+}
+.maintenance-calendar .session-calendar-nav,
+.maintenance-calendar .session-calendar-today{
+    min-height:44px;
+    border:1px solid var(--border);
+    border-radius:7px;
+    background:var(--bg-card);
+    color:var(--text-primary);
+    cursor:pointer;
+    font:inherit;
+}
+.maintenance-calendar .session-calendar-nav{
+    width:44px;
+    font-size:19px;
+    line-height:1;
+}
+.maintenance-calendar .session-calendar-today{
+    padding:0 10px;
+    color:var(--accent);
+    font-size:10px;
+    font-weight:600;
+}
+.maintenance-calendar .session-calendar-nav:hover,
+.maintenance-calendar .session-calendar-today:hover{border-color:var(--accent)}
+.maintenance-calendar .session-calendar-weekdays,
+.maintenance-calendar .session-calendar-days{
+    display:grid;
+    grid-template-columns:repeat(7,minmax(0,1fr));
+}
+.maintenance-calendar .session-calendar-weekdays span{
+    padding:8px 4px;
+    color:var(--text-secondary);
+    font-size:10px;
+    font-weight:600;
+    text-align:center;
+}
+.maintenance-calendar .session-calendar-days{
+    overflow:hidden;
+    border:1px solid var(--border);
+    border-radius:9px;
+    background:var(--bg-card);
+}
+.maintenance-calendar .session-calendar-day,
+.maintenance-calendar .session-calendar-empty{
+    min-width:0;
+    border:0;
+    border-right:1px solid var(--border);
+    border-bottom:1px solid var(--border);
+}
+.maintenance-calendar .session-calendar-day{
+    display:flex;
+    min-height:56px;
+    flex-direction:column;
+    align-items:flex-start;
+    gap:5px;
+    padding:8px;
+    background:var(--bg-card);
+    color:var(--text-primary);
+    cursor:pointer;
+    font:inherit;
+    text-align:left;
+}
+.maintenance-calendar .session-calendar-day:hover{background:var(--bg-surface)}
+.maintenance-calendar .session-calendar-day.is-today .session-calendar-day-number{
+    color:var(--accent);
+    font-weight:700;
+}
+.maintenance-calendar .session-calendar-day.is-selected{
+    background:var(--bg-chip-active);
+    box-shadow:inset 0 0 0 2px var(--accent);
+}
+.maintenance-calendar .session-calendar-day-number{font-size:11px}
+.maintenance-calendar .session-calendar-event-count{
+    max-width:100%;
+    padding:2px 5px;
+    border-radius:20px;
+    background:var(--bg-tag-blue);
+    color:var(--text-tag-blue);
+    font-size:9px;
+}
+.maintenance-calendar .session-calendar-empty{background:var(--bg-surface)}
+.maintenance-calendar .session-calendar-footer{
+    justify-content:flex-start;
+    gap:12px;
+    margin-top:9px;
+}
+.maintenance-calendar .session-calendar-legend{
+    gap:7px;
+    color:var(--text-secondary);
+    font-size:10px;
+}
+.maintenance-calendar .session-calendar-legend span{
+    width:7px;
+    height:7px;
+    border-radius:50%;
+    background:var(--accent);
+}
+.maintenance-calendar .session-calendar-nav:focus-visible,
+.maintenance-calendar .session-calendar-today:focus-visible,
+.maintenance-calendar .session-calendar-day:focus-visible{
+    outline:2px solid var(--accent);
+    outline-offset:-2px;
+}
+.maintenance-calendar .maintenance-time-label,
+.maintenance-notice-form label{
+    display:grid;
+    gap:5px;
+    color:var(--text-secondary);
+    font-size:10px;
+}
+.maintenance-calendar .maintenance-time-label input{
+    box-sizing:border-box;
+    width:100%;
+    min-height:44px;
+    padding:8px 10px;
+    border:1px solid var(--border);
+    border-radius:7px;
+    background:var(--bg-card);
+    color:var(--text-primary);
+    font:inherit;
+    font-size:11px;
+}
+.maintenance-calendar .maintenance-time-label input:focus{
+    border-color:var(--accent);
+    outline:2px solid color-mix(in srgb,var(--accent) 20%,transparent);
+}
+.maintenance-calendar .maintenance-time-label{margin-top:12px}
+.maintenance-notice-form{
+    gap:12px;
+    margin:0;
+}
+.maintenance-notice-form textarea,
+.maintenance-notice-form input{
+    box-sizing:border-box;
+    width:100%;
+    min-height:44px;
+    padding:8px 10px;
+    border:1px solid var(--border);
+    border-radius:7px;
+    background:var(--bg-card);
+    color:var(--text-primary);
+    font:inherit;
+    font-size:11px;
+}
+.maintenance-notice-form textarea{min-height:84px;resize:vertical}
+.maintenance-notice-form textarea:focus,
+.maintenance-notice-form input:focus{
+    border-color:var(--accent);
+    outline:2px solid color-mix(in srgb,var(--accent) 20%,transparent);
+}
+.maintenance-expiry-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,.65fr);gap:10px}
+.maintenance-notice-guidance{color:var(--text-secondary);font-size:10px;line-height:1.5}
+.maintenance-notice-form .support-chat-composer-actions button{min-height:44px}
+.maintenance-notice-form .form-status:empty{display:none}
+.maintenance-notice-history{display:grid;gap:8px;margin-top:12px}
+.maintenance-notice-history-item{
+    display:grid;
+    gap:4px;
+    padding:10px 12px;
+    border:1px solid var(--border);
+    border-radius:8px;
+    background:var(--bg-card);
+    color:var(--text-primary);
+    font-size:10px;
+}
+.maintenance-notice-history-item header{display:flex;justify-content:space-between;gap:10px}
+.maintenance-notice-history-item p,
+.maintenance-notice-history-item small{color:var(--text-secondary)}
+.maintenance-notice-history-item [data-notice-status="expired"]{color:var(--text-secondary)}
 .announcement-composer-fields{display:grid;grid-template-columns:minmax(0,1fr) 180px;gap:10px}
 .announcement-form label{display:grid;gap:5px;color:var(--text-secondary);font-size:9px}
 .announcement-form input,
@@ -919,6 +1139,10 @@ main{
     .announcement-composer-fields{grid-template-columns:1fr}
     .announcement-feed,.support-chat-messages{max-height:52vh;padding:14px}
     .support-ticket-empty{min-height:240px}
+    .maintenance-scheduler{margin:16px 8px;padding:12px}
+    .maintenance-scheduler-grid{grid-template-columns:minmax(0,1fr)}
+    .maintenance-calendar .session-calendar-header{align-items:flex-start;flex-direction:column}
+    .maintenance-expiry-fields{grid-template-columns:1fr}
 }
 
 .reports-table{min-width:1120px}

@@ -150,7 +150,34 @@ a database schema migration, stop and handle it as a separate, reviewed
 operation with a protected database backup; do not apply migrations as an
 incidental step in an application release.
 
-## Recent deployment example
+## Recent deployment examples
+
+On 2026-12-15, deployed administrator-scheduled maintenance notices and a
+tutor-authored chat message on tutor-initiated learner-request claims. DBSERV
+release `/opt/server/releases/20261215T004153Z-maintenance-tutor` and Mentos
+release `/opt/pals/mentos/releases/20261215T004529Z` are active. Schema v21
+was applied to `palsys_live_20261204T152444Z` after verifying the protected
+backup `/var/backups/palsys/pre-schema-v21-20261215T004153Z.sql.gz` (mode
+600, 286,671 bytes, gzip integrity passed). Both health endpoints, public
+health, private Mentos-to-DBSERV connectivity, application assembly hashes,
+public cache-busted assets, and protected admin asset file hashes passed.
+
+On 2026-12-15, session actions were moved from a global modal into the
+matching conversation. Deployed DBSERV release
+`/opt/server/releases/20261215T001438Z-session-chat` and Mentos release
+`/opt/pals/mentos/releases/20261215T001650Z`. Both services, local and public
+health checks, the private Mentos-to-DBSERV connection, and cache-busted
+frontend asset hashes passed. No database schema or user data changed.
+
+On 2026-12-15, the session-offer lifecycle and notification log were deployed
+as DBSERV release
+`/opt/server/releases/20261214T234945Z-session-request-v20` and Mentos release
+`/opt/pals/mentos/releases/20261214T235228Z`. Schema v20 was first tested on a
+disposable restore, then applied to `palsys_live_20261204T152444Z` after
+creating and verifying the protected backup
+`/var/backups/palsys/pre-schema-v20-20261214T234945Z.sql.gz` (mode 600). Both
+services, local and public health checks, private Mentos-to-DBSERV connectivity,
+and deployed cache-busted asset hashes passed.
 
 On 2026-12-11, the learning-request reservation and message-composer update
 were deployed as DBSERV release

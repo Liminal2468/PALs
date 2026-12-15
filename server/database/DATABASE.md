@@ -183,3 +183,31 @@ then apply the migration with a migration administrator. Do not assign these
 developer roles while an older release is active. Verify all four grants and
 their expiry before considering the extension complete; the release restart
 must happen before the migration, not after it.
+
+## Session request decisions and notification events
+
+The tutor-offer lifecycle, learner archive/keep/soft-delete choices, two-minute
+tutor-to-learner decline cooldown, and per-recipient notification feed require
+[`schema_v20_session_request_notifications.sql`](schema/schema_v20_session_request_notifications.sql)
+after schema v19. This migration adds request states and fields, a cooldown
+column/index, and `user_notifications`; it is not applied by the application.
+Back up the selected database and apply v20 with a database migration
+administrator before deploying the server release that expects these columns
+and table. Do not grant the DBSERV application account schema-management
+privileges. No notification text contains message content; message events
+contain metadata only.
+
+## Maintenance notices
+
+Maintenance notices require
+[`schema_v21_maintenance_notices.sql`](schema/schema_v21_maintenance_notices.sql)
+after schema v20. The table stores the administrator/developer PALs account
+that authored the message, its content, the scheduled maintenance instant, the
+notice expiry, and its publication instant. Timestamps are UTC `DATETIME(3)`
+values; the Mentos admin UI accepts and displays PHT. Notices publish when the
+administrator submits them and are omitted from learner reads after expiry.
+
+Back up the selected database and apply v21 with a migration administrator
+before deploying server code that uses this table. The `dbpals` application
+account needs only its existing CRUD grants and must not receive schema
+management privileges.

@@ -203,6 +203,10 @@ public abstract class WebendController : ControllerBase
     [HttpDelete("learning-requests/{id:long}")]
     public Task<IActionResult> DeleteLearningRequest(long id, CancellationToken cancellationToken) => ProxyForSession(HttpMethod.Delete, $"/internal/v1/learning-requests/{id}", null, cancellationToken);
 
+    [HttpPost("learning-requests/{id:long}/disposition")]
+    public Task<IActionResult> SetLearningRequestDisposition(long id, [FromBody] object body, CancellationToken cancellationToken) =>
+        ProxyForSession(HttpMethod.Post, $"/internal/v1/learning-requests/{id}/disposition", body, cancellationToken);
+
     [HttpGet("sessions")]
     public Task<IActionResult> Sessions(CancellationToken cancellationToken) => ProxyForSession(HttpMethod.Get, "/internal/v1/sessions", null, cancellationToken);
 
@@ -211,6 +215,14 @@ public abstract class WebendController : ControllerBase
 
     [HttpPatch("sessions/{id:long}")]
     public Task<IActionResult> UpdateSession(long id, [FromBody] object body, CancellationToken cancellationToken) => ProxyForSession(HttpMethod.Patch, $"/internal/v1/sessions/{id}", body, cancellationToken);
+
+    [HttpGet("notifications")]
+    public Task<IActionResult> Notifications([FromQuery] int limit = 50, CancellationToken cancellationToken = default) =>
+        ProxyForSession(HttpMethod.Get, $"/internal/v1/notifications?limit={limit}", null, cancellationToken);
+
+    [HttpPatch("notifications/{id:long}/read")]
+    public Task<IActionResult> MarkNotificationRead(long id, CancellationToken cancellationToken) =>
+        ProxyForSession(HttpMethod.Patch, $"/internal/v1/notifications/{id}/read", new { }, cancellationToken);
 
     [HttpPatch("sessions/{id:long}/schedule")]
     public Task<IActionResult> RescheduleSession(long id, [FromBody] object body, CancellationToken cancellationToken) =>
@@ -241,6 +253,11 @@ public abstract class WebendController : ControllerBase
     [EnableRateLimiting("chat-read")]
     public Task<IActionResult> ChatAnnouncements(CancellationToken cancellationToken) =>
         ProxyForSession(HttpMethod.Get, "/internal/v1/chat/announcements", null, cancellationToken);
+
+    [HttpGet("maintenance/notices")]
+    [EnableRateLimiting("chat-read")]
+    public Task<IActionResult> MaintenanceNotices(CancellationToken cancellationToken) =>
+        ProxyForSession(HttpMethod.Get, "/internal/v1/maintenance/notices", null, cancellationToken);
 
     [HttpGet("chat/conversations/{id:long}/messages")]
     [EnableRateLimiting("chat-read")]

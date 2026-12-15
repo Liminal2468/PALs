@@ -132,6 +132,13 @@ public enum SessionStatusUpdateResult
     LearningRequestUnavailable,
 }
 
+public enum LearningRequestDispositionResult
+{
+    Updated,
+    NotFound,
+    InvalidState,
+}
+
 public enum SessionRescheduleResult { Updated, NotFound, PolicyDenied }
 
 public sealed class PalsDataStore
@@ -532,6 +539,188 @@ public sealed class PalsDataStore
         return true;
     }
 
+    public async Task<LearningRequestDispositionResult> SetLearningRequestDispositionAsync(
+        long userId,
+        long requestId,
+        string disposition,
+        CancellationToken cancellationToken)
+    {
+        var (nextStatus, keepOpenAfterMatch) = disposition switch
+        {
+            "archive" => ("archived", false),
+            "keep" => ("open", true),
+            "delete" => ("deleted", false),
+            _ => throw new ArgumentOutOfRangeException(nameof(disposition)),
+        };
+
+        await using var connection = new MySqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        var requestRows = await QueryTransactionAsync(connection, transaction, """
+            SELECT request_status
+            FROM learning_requests
+            WHERE id = @request AND tutee_user_id = @user
+            LIMIT 1 FOR UPDATE
+            """, cancellationToken, ("@request", requestId), ("@user", userId));
+        if (requestRows.Count == 0)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return LearningRequestDispositionResult.NotFound;
+        }
+
+        if (Convert.ToString(requestRows[0]["request_status"]) != "matched")
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return LearningRequestDispositionResult.InvalidState;
+        }
+
+        var acceptedSession = await ScalarTransactionAsync(connection, transaction, """
+            SELECT COUNT(*)
+            FROM match_recommendations mr
+            JOIN session_match_recommendations smr ON smr.match_recommendation_id = mr.id
+            JOIN study_sessions ss ON ss.id = smr.study_session_id
+            WHERE mr.learning_request_id = @request
+              AND ss.session_status = 'confirmed'
+            """, cancellationToken, ("@request", requestId));
+        if (Convert.ToInt32(acceptedSession, System.Globalization.CultureInfo.InvariantCulture) == 0)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return LearningRequestDispositionResult.InvalidState;
+        }
+
+        await ExecuteTransactionAsync(connection, transaction, """
+            UPDATE learning_requests
+            SET request_status = @status,
+                keep_open_after_match = @keep_open
+            WHERE id = @request AND tutee_user_id = @user AND request_status = 'matched'
+            """, cancellationToken,
+            ("@status", nextStatus),
+            ("@keep_open", keepOpenAfterMatch),
+            ("@request", requestId),
+            ("@user", userId));
+
+        var tutors = await QueryTransactionAsync(connection, transaction, """
+            SELECT DISTINCT sp.user_id
+            FROM match_recommendations mr
+            JOIN session_match_recommendations smr ON smr.match_recommendation_id = mr.id
+            JOIN study_sessions ss ON ss.id = smr.study_session_id
+            JOIN session_participants sp ON sp.study_session_id = ss.id
+            WHERE mr.learning_request_id = @request
+              AND sp.participant_role = 'tutor'
+              AND sp.user_id <> @user
+              AND ss.session_status IN ('requested', 'confirmed', 'completed', 'no_show')
+            """, cancellationToken,
+            ("@request", requestId), ("@user", userId));
+
+        if (nextStatus is "archived" or "deleted")
+        {
+            await ExecuteTransactionAsync(connection, transaction, """
+                UPDATE match_recommendations mr
+                JOIN session_match_recommendations smr ON smr.match_recommendation_id = mr.id
+                JOIN study_sessions ss ON ss.id = smr.study_session_id
+                SET mr.recommendation_status = 'withdrawn'
+                WHERE mr.learning_request_id = @request
+                  AND ss.session_status = 'requested'
+                """, cancellationToken, ("@request", requestId));
+            await ExecuteTransactionAsync(connection, transaction, """
+                UPDATE study_sessions ss
+                JOIN session_match_recommendations smr ON smr.study_session_id = ss.id
+                JOIN match_recommendations mr ON mr.id = smr.match_recommendation_id
+                SET ss.session_status = 'cancelled'
+                WHERE mr.learning_request_id = @request
+                  AND ss.session_status = 'requested'
+                """, cancellationToken, ("@request", requestId));
+        }
+
+        var (eventType, title, summary) = disposition switch
+        {
+            "archive" => (
+                "learning_request_archived",
+                "Learning request archived",
+                "The learner archived this request, so it is no longer available for new offers."),
+            "keep" => (
+                "learning_request_reopened",
+                "Learning request kept open",
+                "The learner kept this request open for additional tutor offers."),
+            "delete" => (
+                "learning_request_deleted",
+                "Learning request removed",
+                "The learner removed this request from the tutor directory."),
+            _ => throw new ArgumentOutOfRangeException(nameof(disposition)),
+        };
+        foreach (var tutor in tutors)
+        {
+            await AddUserNotificationTransactionAsync(
+                connection, transaction,
+                Convert.ToInt64(tutor["user_id"], System.Globalization.CultureInfo.InvariantCulture),
+                userId, eventType, "learning_request", requestId, title, summary, cancellationToken);
+        }
+        await AddAdminNotificationsTransactionAsync(
+            connection, transaction, userId, eventType, "learning_request", requestId,
+            title, summary, cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
+        return LearningRequestDispositionResult.Updated;
+    }
+
+    public async Task<(List<Dictionary<string, object?>> Items, long UnreadCount)> ListUserNotificationsAsync(
+        long userId,
+        int limit,
+        CancellationToken cancellationToken,
+        bool includeMessageEvents = true)
+    {
+        var items = await QueryAsync("""
+            SELECT notification.id, notification.event_type, notification.entity_type,
+                   notification.entity_id, notification.title, notification.summary,
+                   notification.created_at, notification.read_at,
+                   notification.actor_user_id, actor.display_name AS actor_name
+            FROM user_notifications notification
+            LEFT JOIN users actor ON actor.id = notification.actor_user_id
+            WHERE notification.recipient_user_id = @user
+              AND (@include_messages = TRUE OR notification.event_type <> 'message_received')
+            ORDER BY notification.created_at DESC, notification.id DESC
+            LIMIT @limit
+            """, cancellationToken,
+            ("@user", userId), ("@limit", limit), ("@include_messages", includeMessageEvents));
+        foreach (var item in items)
+        {
+            item["created_at"] = UtcDateTime(item["created_at"]);
+            item["read_at"] = item["read_at"] is null ? null : UtcDateTime(item["read_at"]);
+        }
+
+        var unreadCount = Convert.ToInt64(await ScalarAsync("""
+            SELECT COUNT(*)
+            FROM user_notifications
+            WHERE recipient_user_id = @user AND read_at IS NULL
+              AND (@include_messages = TRUE OR event_type <> 'message_received')
+            """, cancellationToken, ("@user", userId), ("@include_messages", includeMessageEvents)),
+            System.Globalization.CultureInfo.InvariantCulture);
+        return (items, unreadCount);
+    }
+
+    public async Task<bool> MarkUserNotificationReadAsync(
+        long userId,
+        long notificationId,
+        CancellationToken cancellationToken)
+    {
+        var updated = await ExecuteAsync("""
+            UPDATE user_notifications
+            SET read_at = COALESCE(read_at, UTC_TIMESTAMP(3))
+            WHERE id = @notification AND recipient_user_id = @user
+            """, cancellationToken,
+            ("@notification", notificationId), ("@user", userId));
+        if (updated > 0) return true;
+
+        var exists = await ScalarAsync("""
+            SELECT COUNT(*)
+            FROM user_notifications
+            WHERE id = @notification AND recipient_user_id = @user
+            """, cancellationToken,
+            ("@notification", notificationId), ("@user", userId));
+        return Convert.ToInt32(exists, System.Globalization.CultureInfo.InvariantCulture) > 0;
+    }
+
     public async Task<long> CreateConnectionSessionAsync(
         long learningRequestId,
         long tuteeUserId,
@@ -553,16 +742,19 @@ public sealed class PalsDataStore
         await connection.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
-        var requestSubjectId = await ScalarTransactionAsync(connection, transaction, """
-            SELECT subject_id
-            FROM learning_requests
-            WHERE id = @request AND tutee_user_id = @tutee AND request_status = 'open'
+        var lockedRequests = await QueryTransactionAsync(connection, transaction, """
+            SELECT lr.subject_id, subject.name AS subject_name
+            FROM learning_requests lr
+            JOIN subjects subject ON subject.id = lr.subject_id
+            WHERE lr.id = @request AND lr.tutee_user_id = @tutee AND lr.request_status = 'open'
             FOR UPDATE
             """, cancellationToken,
             ("@request", learningRequestId), ("@tutee", tuteeUserId));
-        if (requestSubjectId is null
-            || Convert.ToInt64(requestSubjectId, System.Globalization.CultureInfo.InvariantCulture) != subjectId)
+        if (lockedRequests.Count == 0
+            || Convert.ToInt64(lockedRequests[0]["subject_id"], System.Globalization.CultureInfo.InvariantCulture) != subjectId)
             throw new ConnectionRequestConflictException("The learning request is no longer open for this match.");
+        var subjectName = Convert.ToString(lockedRequests[0]["subject_name"])
+            ?? throw new InvalidOperationException("The learning request subject has no name.");
 
         var eligiblePeerTutor = await ScalarTransactionAsync(connection, transaction, """
             SELECT COUNT(*)
@@ -580,13 +772,28 @@ public sealed class PalsDataStore
         if (Convert.ToInt32(eligiblePeerTutor, System.Globalization.CultureInfo.InvariantCulture) == 0)
             throw new ConnectionRequestConflictException("The peer offering support is no longer active.");
 
+        var cooldownUntil = await ScalarTransactionAsync(connection, transaction, """
+            SELECT mr.declined_until
+            FROM learning_requests lr
+            JOIN match_recommendations mr ON mr.learning_request_id = lr.id
+            WHERE lr.tutee_user_id = @tutee
+              AND mr.tutor_user_id = @tutor
+              AND mr.declined_until > UTC_TIMESTAMP(3)
+            ORDER BY mr.declined_until DESC
+            LIMIT 1
+            FOR UPDATE
+            """, cancellationToken,
+            ("@tutee", tuteeUserId), ("@tutor", tutorUserId));
+        if (cooldownUntil is not null and not DBNull)
+            throw new ConnectionRequestConflictException("This tutor cannot send another offer to this learner for two minutes after a decline.");
+
         var pendingSession = await ScalarTransactionAsync(connection, transaction, """
             SELECT ss.id
             FROM match_recommendations mr
             JOIN session_match_recommendations smr ON smr.match_recommendation_id = mr.id
             JOIN study_sessions ss ON ss.id = smr.study_session_id
             WHERE mr.learning_request_id = @request
-              AND ss.session_status IN ('requested', 'confirmed', 'completed', 'no_show')
+              AND ss.session_status = 'requested'
             LIMIT 1
             """, cancellationToken,
             ("@request", learningRequestId));
@@ -606,7 +813,8 @@ public sealed class PalsDataStore
                 recommendation_status = IF(
                     recommendation_status IN ('declined', 'expired', 'withdrawn'),
                     'recommended',
-                    recommendation_status)
+                    recommendation_status),
+                declined_until = NULL
             """, cancellationToken,
             ("@request", learningRequestId),
             ("@tutor", tutorUserId),
@@ -674,12 +882,48 @@ public sealed class PalsDataStore
 
         var claimedRequests = await ExecuteTransactionAsync(connection, transaction, """
             UPDATE learning_requests
-            SET request_status = 'matched'
+            SET request_status = 'claimed'
             WHERE id = @request AND tutee_user_id = @tutee AND request_status = 'open'
             """, cancellationToken,
             ("@request", learningRequestId), ("@tutee", tuteeUserId));
         if (claimedRequests != 1)
             throw new ConnectionRequestConflictException("The learning request is no longer open for this match.");
+
+        // pre-message scope
+        if (requesterUserId == tutorUserId)
+        {
+            var message = TutorClaimMessageFormatter.Format(
+                subjectName,
+                scheduledStartUtc,
+                DateTime.UtcNow);
+            await ExecuteTransactionAsync(connection, transaction, """
+                INSERT INTO messages
+                    (conversation_id, sender_user_id, message_body, moderation_status, sent_at)
+                VALUES (@conversation, @tutor, @message, 'visible', UTC_TIMESTAMP(3))
+                """, cancellationToken,
+                ("@conversation", conversationId),
+                ("@tutor", tutorUserId),
+                ("@message", message));
+            var messageId = Convert.ToInt64(await ScalarTransactionAsync(
+                connection, transaction, "SELECT LAST_INSERT_ID()", cancellationToken));
+            await AddUserNotificationTransactionAsync(
+                connection, transaction, tuteeUserId, tutorUserId, "message_received",
+                "message", messageId, "New message",
+                $"A tutor sent a message in {subjectName}.", cancellationToken);
+        }
+
+        await AddUserNotificationTransactionAsync(
+            connection, transaction, tuteeUserId, tutorUserId, "session_requested",
+            "session", sessionId, "New session request",
+            "A tutor sent a session request for your learning request.", cancellationToken);
+        await AddAdminNotificationsTransactionAsync(
+            connection, transaction, tutorUserId, "learning_request_claimed",
+            "learning_request", learningRequestId, "Learning request claimed",
+            "A tutor claimed a learner request by sending a session offer.", cancellationToken);
+        await AddAdminNotificationsTransactionAsync(
+            connection, transaction, tutorUserId, "session_requested",
+            "session", sessionId, "New session request",
+            "A tutor sent a session request to a learner.", cancellationToken);
 
         await transaction.CommitAsync(cancellationToken);
         return sessionId;
@@ -1120,6 +1364,48 @@ public sealed class PalsDataStore
             ("@recipient_role", recipientRole),
             ("@include_archived", includeArchived));
 
+    public Task<List<Dictionary<string, object?>>> ListMaintenanceNoticesAsync(
+        bool activeOnly,
+        int limit,
+        CancellationToken cancellationToken) =>
+        QueryAsync("""
+            SELECT notice.id, notice.author_user_id, author.display_name AS author_name,
+                   notice.message_body,
+                   DATE_FORMAT(notice.maintenance_at_utc, '%Y-%m-%dT%H:%i:%s.%fZ') AS maintenance_at_utc,
+                   DATE_FORMAT(notice.expires_at_utc, '%Y-%m-%dT%H:%i:%s.%fZ') AS expires_at_utc,
+                   DATE_FORMAT(notice.published_at_utc, '%Y-%m-%dT%H:%i:%s.%fZ') AS published_at_utc,
+                   CASE WHEN notice.expires_at_utc > UTC_TIMESTAMP(3) THEN 'active' ELSE 'expired' END AS notice_status
+            FROM maintenance_notices notice
+            JOIN users author ON author.id = notice.author_user_id
+            WHERE (@active_only = FALSE OR (
+                notice.published_at_utc <= UTC_TIMESTAMP(3)
+                AND notice.expires_at_utc > UTC_TIMESTAMP(3)
+            ))
+            ORDER BY notice.published_at_utc DESC, notice.id DESC
+            LIMIT @limit
+            """, cancellationToken,
+            ("@active_only", activeOnly),
+            ("@limit", limit));
+
+    public async Task<Dictionary<string, object?>?> FindMaintenanceNoticeAsync(
+        long id,
+        CancellationToken cancellationToken)
+    {
+        var rows = await QueryAsync("""
+            SELECT notice.id, notice.author_user_id, author.display_name AS author_name,
+                   notice.message_body,
+                   DATE_FORMAT(notice.maintenance_at_utc, '%Y-%m-%dT%H:%i:%s.%fZ') AS maintenance_at_utc,
+                   DATE_FORMAT(notice.expires_at_utc, '%Y-%m-%dT%H:%i:%s.%fZ') AS expires_at_utc,
+                   DATE_FORMAT(notice.published_at_utc, '%Y-%m-%dT%H:%i:%s.%fZ') AS published_at_utc,
+                   CASE WHEN notice.expires_at_utc > UTC_TIMESTAMP(3) THEN 'active' ELSE 'expired' END AS notice_status
+            FROM maintenance_notices notice
+            JOIN users author ON author.id = notice.author_user_id
+            WHERE notice.id = @id
+            LIMIT 1
+            """, cancellationToken, ("@id", id));
+        return rows.FirstOrDefault();
+    }
+
     public async Task<long> CreateSupportTicketAsync(
         long requesterUserId,
         string category,
@@ -1369,6 +1655,31 @@ public sealed class PalsDataStore
         return Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    public async Task<long> CreateMaintenanceNoticeAsync(
+        long authorUserId,
+        string message,
+        DateTime maintenanceAtUtc,
+        DateTime expiresAtUtc,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = new MySqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO maintenance_notices (
+                author_user_id, message_body, maintenance_at_utc, expires_at_utc, published_at_utc
+            )
+            VALUES (@author, @message, @maintenance_at, @expires_at, UTC_TIMESTAMP(3));
+            SELECT LAST_INSERT_ID();
+            """;
+        command.CommandTimeout = 10;
+        command.Parameters.AddWithValue("@author", authorUserId);
+        command.Parameters.AddWithValue("@message", message);
+        command.Parameters.AddWithValue("@maintenance_at", maintenanceAtUtc);
+        command.Parameters.AddWithValue("@expires_at", expiresAtUtc);
+        return Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken), System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     private static SupportTicketSummary ToSupportTicketSummary(Dictionary<string, object?> row) =>
         new(
             Convert.ToInt64(row["id"], System.Globalization.CultureInfo.InvariantCulture),
@@ -1418,9 +1729,11 @@ public sealed class PalsDataStore
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
         var accessRows = await QueryTransactionAsync(connection, transaction, """
-            SELECT c.study_session_id, ss.session_status
+            SELECT c.study_session_id, ss.session_status,
+                   COALESCE(subject.name, 'Direct message') AS subject
             FROM conversations c
             LEFT JOIN study_sessions ss ON ss.id = c.study_session_id
+            LEFT JOIN subjects subject ON subject.id = ss.subject_id
             JOIN conversation_members cm
               ON cm.conversation_id = c.id AND cm.user_id = @user AND cm.left_at IS NULL
             WHERE c.id = @conversation AND c.archived_at IS NULL
@@ -1479,6 +1792,23 @@ public sealed class PalsDataStore
             ("@sent_at", sentAt));
         var messageId = Convert.ToInt64(await ScalarTransactionAsync(
             connection, transaction, "SELECT LAST_INSERT_ID()", cancellationToken));
+        var recipientRows = await QueryTransactionAsync(connection, transaction, """
+            SELECT user_id
+            FROM conversation_members
+            WHERE conversation_id = @conversation
+              AND user_id <> @sender
+              AND left_at IS NULL
+            """, cancellationToken,
+            ("@conversation", conversationId), ("@sender", senderUserId));
+        var subject = Convert.ToString(accessRows[0]["subject"]) ?? "a conversation";
+        foreach (var recipient in recipientRows)
+        {
+            await AddUserNotificationTransactionAsync(
+                connection, transaction,
+                Convert.ToInt64(recipient["user_id"], System.Globalization.CultureInfo.InvariantCulture),
+                senderUserId, "message_received", "message", messageId, "New message",
+                $"A participant sent a message in {subject}.", cancellationToken);
+        }
         var savedRows = await QueryTransactionAsync(connection, transaction, """
             SELECT m.id, m.client_message_id, m.conversation_id, m.sender_user_id,
                    u.display_name AS sender_name,
@@ -1527,11 +1857,18 @@ public sealed class PalsDataStore
         string previousStatus;
         long creatorUserId;
         string participantStatus;
+        string participantRole;
+        long peerUserId;
         await using (var command = connection.CreateCommand())
         {
             command.Transaction = transaction;
             command.CommandText = """
-                SELECT ss.session_status, ss.created_by_user_id, mine.participation_status
+                SELECT ss.session_status, ss.created_by_user_id,
+                       mine.participation_status, mine.participant_role,
+                       (SELECT peer.user_id
+                        FROM session_participants peer
+                        WHERE peer.study_session_id = ss.id AND peer.user_id <> @actor
+                        LIMIT 1) AS peer_user_id
                 FROM study_sessions ss
                 JOIN session_participants mine ON mine.study_session_id = ss.id AND mine.user_id = @actor
                 WHERE ss.id = @session
@@ -1544,6 +1881,8 @@ public sealed class PalsDataStore
             previousStatus = Convert.ToString(reader["session_status"]) ?? "";
             creatorUserId = Convert.ToInt64(reader["created_by_user_id"], System.Globalization.CultureInfo.InvariantCulture);
             participantStatus = Convert.ToString(reader["participation_status"]) ?? "";
+            participantRole = Convert.ToString(reader["participant_role"]) ?? "";
+            peerUserId = Convert.ToInt64(reader["peer_user_id"], System.Globalization.CultureInfo.InvariantCulture);
         }
 
         var validTransition = previousStatus switch
@@ -1566,27 +1905,10 @@ public sealed class PalsDataStore
         }
         if (nextStatus == "confirmed" && learningRequestId.HasValue)
         {
-            if (learningRequestStatus is not ("open" or "matched"))
+            if (learningRequestStatus is not ("open" or "claimed" or "matched"))
             {
                 await transaction.RollbackAsync(cancellationToken);
                 return SessionStatusUpdateResult.LearningRequestUnavailable;
-            }
-
-            var acceptedSessionCount = Convert.ToInt32(await ScalarTransactionAsync(connection, transaction, """
-                SELECT COUNT(*)
-                FROM match_recommendations mr
-                JOIN session_match_recommendations smr ON smr.match_recommendation_id = mr.id
-                JOIN study_sessions ss ON ss.id = smr.study_session_id
-                WHERE mr.learning_request_id = @request
-                  AND smr.study_session_id <> @session
-                  AND ss.session_status IN ('confirmed', 'completed', 'no_show')
-                """, cancellationToken,
-                ("@request", learningRequestId.Value),
-                ("@session", sessionId)), System.Globalization.CultureInfo.InvariantCulture);
-            if (acceptedSessionCount > 0)
-            {
-                await transaction.RollbackAsync(cancellationToken);
-                return SessionStatusUpdateResult.LearningRequestAlreadyMatched;
             }
         }
 
@@ -1620,8 +1942,16 @@ public sealed class PalsDataStore
                 JOIN match_recommendations mr ON mr.learning_request_id = lr.id
                 JOIN session_match_recommendations smr ON smr.match_recommendation_id = mr.id
                 SET lr.request_status = 'matched'
-                WHERE smr.study_session_id = @session AND lr.request_status = 'open'
+                WHERE smr.study_session_id = @session AND lr.request_status IN ('open', 'claimed')
                 """, cancellationToken, ("@session", sessionId));
+            await AddUserNotificationTransactionAsync(
+                connection, transaction, peerUserId, actorUserId, "session_confirmed",
+                "session", sessionId, "Session accepted",
+                "The learner accepted the session request.", cancellationToken);
+            await AddAdminNotificationsTransactionAsync(
+                connection, transaction, actorUserId, "session_confirmed",
+                "session", sessionId, "Session accepted",
+                "A learner accepted a tutor session request.", cancellationToken);
         }
         else if (nextStatus == "cancelled")
         {
@@ -1642,24 +1972,95 @@ public sealed class PalsDataStore
                 """, cancellationToken,
                 ("@recommendation_status", previousStatus == "confirmed" || actorUserId == creatorUserId ? "withdrawn" : "declined"),
                 ("@session", sessionId));
-            await ExecuteTransactionAsync(connection, transaction, """
-                UPDATE learning_requests lr
-                JOIN match_recommendations mr ON mr.learning_request_id = lr.id
-                JOIN session_match_recommendations smr ON smr.match_recommendation_id = mr.id
-                SET lr.request_status = 'open'
-                WHERE smr.study_session_id = @session
-                  AND lr.request_status = 'matched'
-                  AND NOT EXISTS (
-                      SELECT 1
-                      FROM match_recommendations other_mr
-                      JOIN session_match_recommendations other_smr
-                        ON other_smr.match_recommendation_id = other_mr.id
-                      JOIN study_sessions other_ss
-                        ON other_ss.id = other_smr.study_session_id
-                      WHERE other_mr.learning_request_id = lr.id
-                        AND other_ss.session_status IN ('requested', 'confirmed', 'completed', 'no_show')
-                  )
-                """, cancellationToken, ("@session", sessionId));
+            if (previousStatus == "requested" && actorUserId != creatorUserId && participantRole == "tutee")
+            {
+                await ExecuteTransactionAsync(connection, transaction, """
+                    UPDATE match_recommendations mr
+                    JOIN session_match_recommendations smr ON smr.match_recommendation_id = mr.id
+                    SET mr.declined_until = UTC_TIMESTAMP(3) + INTERVAL 2 MINUTE
+                    WHERE smr.study_session_id = @session
+                    """, cancellationToken, ("@session", sessionId));
+            }
+
+            var reopenRequest = previousStatus == "requested"
+                ? """
+                  UPDATE learning_requests lr
+                  JOIN match_recommendations mr ON mr.learning_request_id = lr.id
+                  JOIN session_match_recommendations smr ON smr.match_recommendation_id = mr.id
+                  SET lr.request_status = 'open'
+                  WHERE smr.study_session_id = @session
+                    AND lr.request_status IN ('claimed', 'matched')
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM match_recommendations other_mr
+                        JOIN session_match_recommendations other_smr
+                          ON other_smr.match_recommendation_id = other_mr.id
+                        JOIN study_sessions other_ss
+                          ON other_ss.id = other_smr.study_session_id
+                        WHERE other_mr.learning_request_id = lr.id
+                          AND other_ss.session_status = 'requested'
+                    )
+                    AND (
+                        lr.keep_open_after_match = TRUE
+                        OR NOT EXISTS (
+                            SELECT 1
+                            FROM match_recommendations accepted_mr
+                            JOIN session_match_recommendations accepted_smr
+                              ON accepted_smr.match_recommendation_id = accepted_mr.id
+                            JOIN study_sessions accepted_ss
+                              ON accepted_ss.id = accepted_smr.study_session_id
+                            WHERE accepted_mr.learning_request_id = lr.id
+                              AND accepted_ss.session_status = 'confirmed'
+                        )
+                    )
+                  """
+                : """
+                  UPDATE learning_requests lr
+                  JOIN match_recommendations mr ON mr.learning_request_id = lr.id
+                  JOIN session_match_recommendations smr ON smr.match_recommendation_id = mr.id
+                  SET lr.request_status = 'open'
+                  WHERE smr.study_session_id = @session
+                    AND lr.request_status = 'matched'
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM match_recommendations other_mr
+                        JOIN session_match_recommendations other_smr
+                          ON other_smr.match_recommendation_id = other_mr.id
+                        JOIN study_sessions other_ss
+                          ON other_ss.id = other_smr.study_session_id
+                        WHERE other_mr.learning_request_id = lr.id
+                          AND other_ss.session_status IN ('requested', 'confirmed')
+                    )
+                  """;
+            await ExecuteTransactionAsync(connection, transaction, reopenRequest, cancellationToken, ("@session", sessionId));
+
+            var eventType = previousStatus == "requested" && actorUserId != creatorUserId && participantRole == "tutee"
+                ? "session_declined"
+                : "session_cancelled";
+            var eventTitle = eventType == "session_declined" ? "Session request declined" : "Session cancelled";
+            var eventSummary = eventType == "session_declined"
+                ? "The learner declined the tutor's session request. New offers from this tutor are paused for two minutes."
+                : "A participant cancelled the session.";
+            await AddUserNotificationTransactionAsync(
+                connection, transaction, peerUserId, actorUserId, eventType,
+                "session", sessionId, eventTitle, eventSummary, cancellationToken);
+            await AddAdminNotificationsTransactionAsync(
+                connection, transaction, actorUserId, eventType,
+                "session", sessionId, eventTitle, eventSummary, cancellationToken);
+        }
+        else if (nextStatus is "completed" or "no_show")
+        {
+            var eventType = nextStatus == "completed" ? "session_completed" : "session_no_show";
+            var eventTitle = nextStatus == "completed" ? "Session completed" : "Session marked no-show";
+            var eventSummary = nextStatus == "completed"
+                ? "A participant marked the session as completed."
+                : "A participant marked the session as a no-show.";
+            await AddUserNotificationTransactionAsync(
+                connection, transaction, peerUserId, actorUserId, eventType,
+                "session", sessionId, eventTitle, eventSummary, cancellationToken);
+            await AddAdminNotificationsTransactionAsync(
+                connection, transaction, actorUserId, eventType,
+                "session", sessionId, eventTitle, eventSummary, cancellationToken);
         }
 
         await ExecuteTransactionAsync(connection, transaction, """
@@ -3544,6 +3945,59 @@ public sealed class PalsDataStore
 
     private static DateTimeOffset? ToNullableUtcDateTimeOffset(object? value) =>
         value is null ? null : ToUtcDateTimeOffset(value);
+
+    private static Task<int> AddUserNotificationTransactionAsync(
+        MySqlConnection connection,
+        MySqlTransaction transaction,
+        long recipientUserId,
+        long? actorUserId,
+        string eventType,
+        string entityType,
+        long entityId,
+        string title,
+        string summary,
+        CancellationToken cancellationToken) =>
+        ExecuteTransactionAsync(connection, transaction, """
+            INSERT INTO user_notifications
+                (recipient_user_id, actor_user_id, event_type, entity_type, entity_id, title, summary)
+            VALUES (@recipient, @actor, @event, @entity_type, @entity, @title, @summary)
+            """, cancellationToken,
+            ("@recipient", recipientUserId),
+            ("@actor", actorUserId),
+            ("@event", eventType),
+            ("@entity_type", entityType),
+            ("@entity", entityId),
+            ("@title", LimitNotificationText(title, 120)),
+            ("@summary", LimitNotificationText(summary, 240)));
+
+    private static Task<int> AddAdminNotificationsTransactionAsync(
+        MySqlConnection connection,
+        MySqlTransaction transaction,
+        long? actorUserId,
+        string eventType,
+        string entityType,
+        long entityId,
+        string title,
+        string summary,
+        CancellationToken cancellationToken) =>
+        ExecuteTransactionAsync(connection, transaction, """
+            INSERT INTO user_notifications
+                (recipient_user_id, actor_user_id, event_type, entity_type, entity_id, title, summary)
+            SELECT DISTINCT recipient.user_id, @actor, @event, @entity_type, @entity, @title, @summary
+            FROM user_roles recipient
+            JOIN roles role ON role.id = recipient.role_id
+            WHERE role.role_key IN ('admin', 'developer')
+              AND (@actor IS NULL OR recipient.user_id <> @actor)
+            """, cancellationToken,
+            ("@actor", actorUserId),
+            ("@event", eventType),
+            ("@entity_type", entityType),
+            ("@entity", entityId),
+            ("@title", LimitNotificationText(title, 120)),
+            ("@summary", LimitNotificationText(summary, 240)));
+
+    private static string LimitNotificationText(string value, int maximumLength) =>
+        value.Length <= maximumLength ? value : value[..maximumLength];
 
     private static async Task<List<Dictionary<string, object?>>> QueryTransactionAsync(
         MySqlConnection connection,

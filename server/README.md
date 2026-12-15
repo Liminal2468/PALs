@@ -96,6 +96,15 @@ The developer interface remains under [`public/`](public/). It is static
 content and is served by the ASP.NET Core host; the old Vite and Node runtime
 files have been removed from the active server tree.
 
+The public `GET /api/app/updates` endpoint returns Android update metadata.
+Set `APP_UPDATE_VERSION`, `APP_UPDATE_VERSION_CODE`,
+`APP_UPDATE_MIN_VERSION_CODE`, `APP_UPDATE_APK_PATH`,
+`APP_UPDATE_SHA256`, and `APP_UPDATE_RELEASE_NOTES` in the production
+configuration to publish an APK. `APP_UPDATE_APK_PATH` must point to a readable
+signed APK; `APP_UPDATE_SHA256` is returned to the app for checksum validation.
+The Mentos HOST proxies this endpoint, so Android clients only connect to the
+HOST origin.
+
 ## Authentication reference projects
 
 The original C# TOTP prototype and SES test sender are preserved under
@@ -209,6 +218,24 @@ Persistent feedback down-votes require
 [`schema_v19_feedback_downvotes.sql`](database/schema/schema_v19_feedback_downvotes.sql)
 after v18 and before deploying code that reads the vote type. Existing feedback
 votes default to up-votes.
+
+Tutor session offers, learner request disposition, pair-specific two-minute
+decline cooldowns, and recipient-scoped notification logs require
+[`schema_v20_session_request_notifications.sql`](database/schema/schema_v20_session_request_notifications.sql)
+after v19. This feature migration is not applied automatically; back up the
+target database and apply it with a migration administrator before deploying
+the release that uses these routes. The notification feed has authenticated
+read APIs, but notification UI and push delivery are not part of this release.
+
+Administrator-authored maintenance notices require
+[`schema_v21_maintenance_notices.sql`](database/schema/schema_v21_maintenance_notices.sql)
+after v20. Back up the target database and apply the migration with a
+migration administrator before deploying code that reads or writes
+`maintenance_notices`; do not grant the DBSERV application account schema
+management privileges. Notices publish immediately and expire at the
+administrator-selected time. The Mentos scheduler accepts PHT date/time input
+and sends UTC timestamps to DBSERV. Request examples are in
+[`MaintenanceNotices.http`](MaintenanceNotices.http).
 
 The explicitly gated password-reset email smoke command is documented in
 [`server-tests/email-smoke/README.md`](../server-tests/email-smoke/README.md).

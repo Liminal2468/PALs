@@ -1,0 +1,54 @@
+@baseUrl = http://127.0.0.1:8432
+@hostKey = {{hostSharedKey}}
+@sessionKey = {{palsSession}}
+@developerCookie = {{developerCookie}}
+@requestId = 1
+@notificationId = 1
+
+### List the signed-in learner's notifications
+GET {{baseUrl}}/internal/v1/notifications?limit=50
+X-Pals-Host-Key: {{hostKey}}
+X-Pals-Session: {{sessionKey}}
+
+### Mark one of the learner's notifications as read
+PATCH {{baseUrl}}/internal/v1/notifications/{{notificationId}}/read
+X-Pals-Host-Key: {{hostKey}}
+X-Pals-Session: {{sessionKey}}
+
+### Keep a matched request open for further offers
+POST {{baseUrl}}/internal/v1/learning-requests/{{requestId}}/disposition
+Content-Type: application/json
+X-Pals-Host-Key: {{hostKey}}
+X-Pals-Session: {{sessionKey}}
+
+{
+  "disposition": "keep"
+}
+
+### Archive a matched request
+POST {{baseUrl}}/internal/v1/learning-requests/{{requestId}}/disposition
+Content-Type: application/json
+X-Pals-Host-Key: {{hostKey}}
+X-Pals-Session: {{sessionKey}}
+
+{
+  "disposition": "archive"
+}
+
+### Soft-delete a matched request from discovery
+POST {{baseUrl}}/internal/v1/learning-requests/{{requestId}}/disposition
+Content-Type: application/json
+X-Pals-Host-Key: {{hostKey}}
+X-Pals-Session: {{sessionKey}}
+
+{
+  "disposition": "delete"
+}
+
+### List administrator/developer notification metadata (no message events)
+GET {{baseUrl}}/dev/notifications?limit=100
+Cookie: palsys_identity={{developerCookie}}
+
+### Mark an administrator/developer notification as read
+PATCH {{baseUrl}}/dev/notifications/{{notificationId}}/read
+Cookie: palsys_identity={{developerCookie}}

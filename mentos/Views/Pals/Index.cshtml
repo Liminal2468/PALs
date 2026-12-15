@@ -1,9 +1,9 @@
 @{
     ViewData["Title"] = "PALs: STI College Cubao SHS | Homepage";
     ViewData["Description"] = "PALs peer-assisted learning dashboard.";
-    ViewData["Stylesheet"] = "/styles/pals.css?v=feedback-downvote-v1";
+    ViewData["Stylesheet"] = "/styles/pals.css?v=maintenance-toast-v1";
     ViewData["PageType"] = "pals";
-    ViewData["Scripts"] = new[] { "/scripts/markdown.js?v=markdown-safe-v1", "/scripts/pals.js?v=dev-chat-resources-reports-v1", "/scripts/messages.js?v=message-enter-newline-v1", "/scripts/live.js?v=learning-home-tutors-v1" };
+    ViewData["Scripts"] = new[] { "/scripts/markdown.js?v=markdown-safe-v1", "/scripts/pals.js?v=dev-chat-resources-reports-v1", "/scripts/messages.js?v=message-session-offer-per-chat-v1", "/scripts/live.js?v=maintenance-toast-v1" };
 }
 
     <!--container for theme-->
@@ -123,6 +123,7 @@
         <!-- Content area loaded from Pals partial views -->
         <div class="content"></div>
     </main>
+    <div data-maintenance-toast-host></div>
 </div>
 
 <div data-profile-onboarding-host></div>

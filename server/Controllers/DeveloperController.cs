@@ -996,6 +996,59 @@ public sealed class DeveloperController : ControllerBase
         }
     }
 
+    // TODO: notif - build the admin notification UI over this feed.
+    [HttpGet("notifications")]
+    public async Task<IActionResult> Notifications(
+        [FromQuery] int limit = 100,
+        CancellationToken cancellationToken = default)
+    {
+        if (PrivilegedAuthorizationError() is { } authorizationError) return authorizationError;
+        if (limit is < 1 or > 200)
+            return BadRequest(new { error = new { code = "invalid_notification_limit", message = "Notification limit must be between 1 and 200." } });
+        var admin = await CurrentPalsResourceOwnerAsync(cancellationToken);
+        if (admin is null)
+            return Conflict(new { error = new { code = "admin_account_unavailable", message = "The signed-in developer is not linked to an administrator account." } });
+        try
+        {
+            var feed = await dataStore.ListUserNotificationsAsync(
+                admin.Id, limit, cancellationToken, includeMessageEvents: false);
+            return Ok(new { items = feed.Items, unreadCount = feed.UnreadCount });
+        }
+        catch (MySqlConnector.MySqlException exception)
+        {
+            logger.LogError(exception, "Developer notification listing failed");
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                error = new { code = "notifications_unavailable", message = "Notifications are currently unavailable." },
+            });
+        }
+    }
+
+    [HttpPatch("notifications/{id:long}/read")]
+    public async Task<IActionResult> MarkNotificationRead(long id, CancellationToken cancellationToken)
+    {
+        if (PrivilegedAuthorizationError() is { } authorizationError) return authorizationError;
+        if (id <= 0)
+            return BadRequest(new { error = new { code = "invalid_notification_id", message = "A valid notification ID is required." } });
+        var admin = await CurrentPalsResourceOwnerAsync(cancellationToken);
+        if (admin is null)
+            return Conflict(new { error = new { code = "admin_account_unavailable", message = "The signed-in developer is not linked to an administrator account." } });
+        try
+        {
+            if (!await dataStore.MarkUserNotificationReadAsync(admin.Id, id, cancellationToken))
+                return NotFound(new { error = new { code = "notification_not_found", message = "The notification was not found." } });
+            return Ok(new { id, read = true });
+        }
+        catch (MySqlConnector.MySqlException exception)
+        {
+            logger.LogError(exception, "Developer notification update failed for {NotificationId}", id);
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                error = new { code = "notification_update_unavailable", message = "The notification could not be updated." },
+            });
+        }
+    }
+
     [HttpGet("reports")]
     public async Task<IActionResult> Reports(CancellationToken cancellationToken)
     {
@@ -1154,6 +1207,105 @@ public sealed class DeveloperController : ControllerBase
             return StatusCode(StatusCodes.Status503ServiceUnavailable, new
             {
                 error = new { code = "announcement_create_unavailable", message = "The announcement could not be published." },
+            });
+        }
+    }
+
+    [HttpGet("chat/maintenance")]
+    public async Task<IActionResult> ChatMaintenanceNotices(CancellationToken cancellationToken)
+    {
+        if (PrivilegedAuthorizationError() is { } authorizationError) return authorizationError;
+        try
+        {
+            return Ok(new
+            {
+                items = await dataStore.ListMaintenanceNoticesAsync(activeOnly: false, limit: 100, cancellationToken),
+            });
+        }
+        catch (MySqlConnector.MySqlException exception)
+        {
+            logger.LogError(exception, "Developer maintenance notice listing failed");
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                error = new { code = "maintenance_notices_unavailable", message = "Maintenance notices are currently unavailable." },
+            });
+        }
+    }
+
+    [HttpGet("chat/maintenance/{id:long}", Name = nameof(GetChatMaintenanceNotice))]
+    public async Task<IActionResult> GetChatMaintenanceNotice(long id, CancellationToken cancellationToken)
+    {
+        if (PrivilegedAuthorizationError() is { } authorizationError) return authorizationError;
+        if (id <= 0)
+            return BadRequest(new { error = new { code = "invalid_maintenance_notice_id", message = "A valid maintenance notice ID is required." } });
+
+        try
+        {
+            var notice = await dataStore.FindMaintenanceNoticeAsync(id, cancellationToken);
+            return notice is null
+                ? NotFound(new { error = new { code = "maintenance_notice_not_found", message = "The maintenance notice was not found." } })
+                : Ok(notice);
+        }
+        catch (MySqlConnector.MySqlException exception)
+        {
+            logger.LogError(exception, "Developer maintenance notice lookup failed");
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                error = new { code = "maintenance_notices_unavailable", message = "Maintenance notices are currently unavailable." },
+            });
+        }
+    }
+
+    [HttpPost("chat/maintenance")]
+    public async Task<IActionResult> CreateChatMaintenanceNotice(
+        [FromBody] CreateMaintenanceNoticeRequest? request,
+        CancellationToken cancellationToken)
+    {
+        if (PrivilegedAuthorizationError() is { } authorizationError) return authorizationError;
+        var message = request?.Message?.Trim();
+        var now = DateTimeOffset.UtcNow;
+        var validationError = MaintenanceNoticePolicy.Validate(
+            message,
+            request?.MaintenanceAt,
+            request?.ExpiresAt,
+            now);
+        if (validationError is not null)
+        {
+            var validationMessage = validationError switch
+            {
+                "maintenance_message_required" => "Enter the maintenance notice text.",
+                "maintenance_message_too_long" => $"The maintenance notice must be {MaintenanceNoticePolicy.MaximumMessageLength} characters or fewer.",
+                "maintenance_time_must_be_future" => "Choose a future maintenance time.",
+                "maintenance_expiry_must_be_future" => "Choose a future notice expiry time.",
+                _ => "The maintenance notice is invalid.",
+            };
+            return BadRequest(new { error = new { code = validationError, message = validationMessage } });
+        }
+
+        try
+        {
+            if (!CurrentIdentity(out var email, out _)) return AuthenticationRequired();
+            var author = await dataStore.FindUserAsync(email, cancellationToken);
+            if (author is null || author.Role is not ("admin" or "developer"))
+                return Conflict(new { error = new { code = "maintenance_notice_author_unavailable", message = "The signed-in developer account is not linked to an active PALs administrator account." } });
+
+            var id = await dataStore.CreateMaintenanceNoticeAsync(
+                author.Id,
+                message!,
+                request!.MaintenanceAt!.Value.UtcDateTime,
+                request.ExpiresAt!.Value.UtcDateTime,
+                cancellationToken);
+            return CreatedAtAction(
+                nameof(GetChatMaintenanceNotice),
+                new { id },
+                new { id, status = "published" });
+        }
+        catch (MySqlConnector.MySqlException exception)
+        {
+            logger.LogError(exception, "Developer maintenance notice creation failed");
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                error = new { code = "maintenance_notice_create_unavailable", message = "The maintenance notice could not be published." },
             });
         }
     }
@@ -1414,6 +1566,10 @@ public sealed class DeveloperController : ControllerBase
     public sealed record MfaCodeRequest(string? Code);
     public sealed record MatchingAlgorithmSelectionRequest(string? AlgorithmId);
     public sealed record SystemAnnouncementRequest(string? Title, string? Message, string? AudienceRole);
+    public sealed record CreateMaintenanceNoticeRequest(
+        string? Message,
+        DateTimeOffset? MaintenanceAt,
+        DateTimeOffset? ExpiresAt);
     public sealed record DeveloperResourceRequest(
         string? Title,
         string? Description,

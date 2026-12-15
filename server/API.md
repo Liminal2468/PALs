@@ -152,6 +152,7 @@ or shared secrets in YAML, source control, or logs.
 
 | Method | Path | Status and behavior |
 |---|---|---|
+| GET | /api/app/updates | Public Android update metadata; `download=true` streams the configured signed APK through the Mentos HOST |
 | GET | /api/v1/me | Returns the authenticated account/profile |
 | PATCH | /api/v1/me | Updates name, grade, section, bio, and subject preferences; first profile completion also requires a learning interest and assigns immutable tutor/tutee roles |
 | GET | /api/v1/users | Implemented; restricted to admin and developer roles; returns safe account summaries and roles |
@@ -163,22 +164,26 @@ or shared secrets in YAML, source control, or logs.
 | GET | /api/v1/learning-requests | Lists the current user's learning requests |
 | POST | /api/v1/learning-requests | Creates a learning request |
 | DELETE | /api/v1/learning-requests/{id} | Deletes an owner's open request only when it has no linked session history; records an account audit |
+| POST | /api/v1/learning-requests/{id}/disposition | After a session is accepted, archives, reopens, or soft-deletes the learner's request |
 | GET | /api/v1/connect/recommendations | Returns ranked tutor or tutee recommendations for the current user's open 1-on-1 requests; accepts optional `requestId`; does not create connections |
-| POST | /api/v1/connect | Revalidates a match and atomically claims its learning request while creating a pending session; only one active session request can claim it |
+| POST | /api/v1/connect | Revalidates a match and atomically claims its learning request while creating a pending session; tutor-initiated claims also post a tutor-authored chat message with the proposed start time in PHT; only one pending offer per request is allowed |
 | GET | /api/v1/rec-peer-tutor | Compatibility alias for tutor recommendations |
 | GET | /api/v1/rec-peer-tutee | Compatibility alias for tutee recommendations |
 | GET | /api/v1/recommended-peer-tutors | Legacy compatibility alias for recommendations |
 | GET | /api/v1/tutors/recommended | Legacy compatibility alias for recommendations |
 | GET | /api/v1/tutees/recommended | Legacy compatibility alias for recommendations |
-| GET | /api/v1/sessions | Lists sessions visible to the current user; database UTC times are serialized with a UTC offset and shown as Philippine Time (PHT) in Mentos |
+| GET | /api/v1/sessions | Lists sessions visible to the current user, including each linked chat conversation ID; database UTC times are serialized with a UTC offset and shown as Philippine Time (PHT) in Mentos |
 | POST | /api/v1/sessions | Connection alias; requires a valid request, matched peer, and explicit start/end time |
 | PATCH | /api/v1/sessions/{id} | Applies validated status transitions; only the invited peer can confirm a requested session, and each transition is audited |
 | PATCH | /api/v1/sessions/{id}/schedule | Reschedules a participant session under the tutor/tutee timing and schedule-window rules |
+| GET | /api/v1/notifications?limit=50 | Lists the authenticated user's notification events and unread count; limit is 1–100 |
+| PATCH | /api/v1/notifications/{id}/read | Marks one of the authenticated user's notification events as read |
 | GET | /api/v1/chat/conversations | Lists the current user's session and direct conversations |
 | GET | /api/v1/chat/students?query=... | Searches active student names for tutor accounts |
 | POST | /api/v1/chat/direct-conversations | Starts or reuses a tutor-to-student direct conversation |
 | GET | /api/v1/chat/conversations/{id}/messages | Reads paginated messages with sender-role tags, reaction counts, and reactor names for a conversation member |
 | GET | /api/v1/chat/announcements | Lists published system announcements visible to the current learner role |
+| GET | /api/v1/maintenance/notices | Lists up to five published maintenance notices that have not expired; requires an authenticated learner session and is not cacheable |
 | POST | /api/v1/chat/conversations/{id}/messages | Persists and returns a message; requires a client UUID, blocks configured explicit language with 422, is idempotent per sender, and queues up to 50 pending writes per account at no more than 5 sends/second |
 | POST | /api/v1/chat/messages/{messageId}/reaction | Toggles one allowlisted reaction for a visible message in a conversation the current user can access |
 | POST | /api/v1/reports | Submits a report about another user from a profile or conversation; caps each reporter at 5 reports per 10 minutes and stores a message reference without copying its text |
@@ -234,12 +239,23 @@ only their own resources; edits return a resource to pending moderation.
 
 Recommendation reads are non-persistent. Creating a connection revalidates the
 match, records its recommendation and score, creates a pending session with
-both participants, and marks the learning request as matched so it disappears
-from open requests and cannot be claimed by another tutor. The invited
-participant confirms or declines the request. Cancelling the session reopens
-the learning request when no other session for it is active. The
-developer-selected algorithm is process-local and returns to the weighted
-default when DBSERV restarts.
+both participants, and marks the learning request as claimed so it disappears
+from open requests while the learner reviews the offer. The learner can chat
+while the session request is pending. Declining a tutor offer reopens the
+request and blocks that tutor from offering to that learner for two minutes;
+the cooldown applies to the tutor/learner pair across the learner's requests.
+Accepting changes the request to matched and prompts its owner to archive it,
+keep it open for further offers, or soft-delete it from discovery while
+retaining session/chat history. A pending session offer is cancelled if the
+request is archived or deleted. Only one pending offer per request is allowed,
+but a request deliberately kept open may receive later offers while prior
+sessions remain active. Notification events are persisted per recipient for
+messages, request claims, and session/request changes; message events contain
+metadata only, never message text. Admins receive request/session event logs
+but not per-message events. Mentos exposes user notification list/read routes,
+and its trusted admin proxy exposes the admin feed; notification UI and push
+delivery are not implemented. The developer-selected algorithm is
+process-local and returns to the weighted default when DBSERV restarts.
 
 ## DBSERV internal API — /internal/v1
 
@@ -261,7 +277,7 @@ X-Pals-Host-Key; user-scoped routes also require X-Pals-Session.
 | GET/PATCH | /internal/v1/me | Reads or updates the current account/profile |
 | GET | /internal/v1/dashboard | Returns account dashboard aggregates |
 | GET | /internal/v1/connect/recommendations | Returns ranked tutor matches for a learner's open 1-on-1 requests; optional `direction=tutors` or `direction=tutees` selects the matching perspective |
-| POST | /internal/v1/connect | Revalidates request ownership and tutor eligibility or open-request offer context, then atomically claims the request and creates the recommendation, scheduled session, participants, and session link |
+| POST | /internal/v1/connect | Revalidates request ownership and tutor eligibility or open-request offer context, then atomically claims the request and creates the recommendation, scheduled session, participants, session link, and (for tutor-initiated claims) a tutor-authored chat message with the proposed start time in PHT |
 | GET | /internal/v1/users | Lists accounts for admin/developer users |
 | PATCH | /internal/v1/users/{id} | Changes account status or tutor/tutee roles and records an account audit |
 | GET | /internal/v1/pages | Lists safe database-backed page metadata; non-privileged users receive enabled pages allowed for their role |
@@ -269,13 +285,17 @@ X-Pals-Host-Key; user-scoped routes also require X-Pals-Session.
 | GET | /internal/v1/tutors | Lists active tutors |
 | GET | /internal/v1/tutees | Lists all active open learning requests for student peer accounts, across subjects |
 | GET/POST | /internal/v1/learning-requests | Reads or creates learning requests |
+| POST | /internal/v1/learning-requests/{id}/disposition | Archives, reopens, or soft-deletes a matched request after session acceptance |
 | GET/POST/PATCH | /internal/v1/sessions | Reads or updates sessions; POST aliases the validated connection flow |
 | PATCH | /internal/v1/sessions/{id}/schedule | Enforces participant-specific rescheduling time windows and schedule bounds |
+| GET | /internal/v1/notifications | Lists notifications for the authenticated HOST session |
+| PATCH | /internal/v1/notifications/{id}/read | Marks the authenticated user's notification as read |
 | GET | /internal/v1/chat/conversations | Lists session and direct conversations for the authenticated participant |
 | GET | /internal/v1/chat/students | Searches active student names for tutor accounts |
 | POST | /internal/v1/chat/direct-conversations | Starts or reuses a tutor-to-student direct conversation |
 | GET | /internal/v1/chat/conversations/{id}/messages | Reads up to 100 newest visible messages for a conversation member; optional `beforeMessageId` cursor |
 | GET | /internal/v1/chat/announcements | Lists published announcements visible to the learner's role |
+| GET | /internal/v1/maintenance/notices | Lists up to five published maintenance notices that have not expired for the authenticated learner |
 | POST | /internal/v1/chat/conversations/{id}/messages | Persists a moderated message for a conversation member; requires a client UUID, limits text to 2,000 characters, and queues up to 50 pending writes per account at no more than 5 sends/second |
 | POST | /internal/v1/chat/messages/{messageId}/reaction | Toggles an allowlisted reaction after checking active conversation membership |
 | POST | /internal/v1/reports | Validates and stores a profile- or conversation-linked user report for the authenticated account |
@@ -345,6 +365,8 @@ The DBSERV developer interface has a separate Identity-cookie flow:
 | GET | /dev/database | Checks the live database connection and returns table inventory with 14-day activity series; admin/developer Identity roles only |
 | GET | /dev/database/tables/{tableName} | Reads a paginated table view; writes and credential/session data are excluded; admin/developer Identity roles only |
 | GET | /dev/requests | Lists student learning requests; admin/developer Identity roles only |
+| GET | /dev/notifications?limit=100 | Lists request/session notification metadata for the signed-in administrator/developer; excludes message events and accepts limits 1–200 |
+| PATCH | /dev/notifications/{id}/read | Marks an admin notification as read |
 | GET | /dev/reports | Lists submitted reports and reported-user moderation state without exposing message text |
 | POST | /dev/reports/{id}/check | Opens a report for review and marks an open report as reviewed |
 | GET | /dev/resources | Lists the latest 100 resources for the developer dashboard; admin/developer Identity roles only |
@@ -358,6 +380,9 @@ The DBSERV developer interface has a separate Identity-cookie flow:
 | GET | /dev/chat/moderation/calls | Lists recent chat GET/POST metadata and rate-limit results |
 | GET | /dev/chat/moderation/violations | Lists user, conversation, counterpart, trigger, and time for blocked messages; excludes text |
 | GET/POST | /dev/chat/announcements | Lists announcements and publishes read-only learner-channel announcements |
+| GET | /dev/chat/maintenance | Lists up to 100 maintenance notices, including expired notices |
+| GET | /dev/chat/maintenance/{id} | Reads a maintenance notice by ID |
+| POST | /dev/chat/maintenance | Publishes a notice authored from the signed-in developer's linked PALs admin/developer account; requires future maintenance and expiry timestamps |
 | GET | /dev/support/tickets | Lists learner support tickets for the admin inbox |
 | GET | /dev/support/tickets/{id} | Reads a support ticket thread |
 | POST | /dev/support/tickets/{id}/messages | Adds an administrator reply to an open ticket |
@@ -396,6 +421,8 @@ Active schema files are under database/schema/:
 | schema_v17_user_management_retention.sql | Adds last activity, recoverable deletion metadata, and hashed one-time deletion challenges |
 | schema_v18_validator_developer_access.sql | Grants the four approved validator accounts temporary developer access through 2026-12-17 23:59:59 PHT |
 | schema_v19_feedback_downvotes.sql | Adds persistent up/down vote types; existing votes remain up-votes |
+| schema_v20_session_request_notifications.sql | Adds claimed/archived/deleted request states, pair-scoped decline cooldowns, keep-open preference, and recipient-scoped notification events |
+| schema_v21_maintenance_notices.sql | Adds administrator-authored maintenance notices with UTC maintenance and expiry times |
 
 These scripts are not applied automatically. The runtime dbpals account should
 retain application CRUD privileges; use a separate migration administrator to
@@ -407,6 +434,15 @@ require schema v17. Apply it manually with a migration administrator before
 deploying the server that contains these endpoints. A hosted worker checks for
 expired requests every six hours; while the schema is missing, it logs the
 database error and retries on its next interval.
+
+Maintenance notices require
+[`schema_v21_maintenance_notices.sql`](database/schema/schema_v21_maintenance_notices.sql)
+after v20. Back up the target database and apply this migration with a
+migration administrator before deploying the server release that reads and
+writes `maintenance_notices`. Notices are published immediately and remain
+visible until their administrator-selected expiry; maintenance and expiry
+timestamps are stored in UTC and the Mentos interface presents them in PHT.
+See [`MaintenanceNotices.http`](MaintenanceNotices.http) for request examples.
 Persistent chat requires schema v11. Session creation also creates its
 conversation and participant memberships in the same transaction. Chat reads
 and writes are member-only; writes use client UUID idempotency and a 2,000

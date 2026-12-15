@@ -46,6 +46,13 @@
     let currentAccount = null;
     let profileOnboardingPromise = null;
     let profileOnboardingShownFor = null;
+    let sessionStatusPollTimer = null;
+    let sessionStatusPollInFlight = false;
+    let maintenanceToastPollTimer = null;
+    let maintenanceToastRequestInFlight = false;
+    let maintenanceToastMarkupPromise = null;
+    const renderedMaintenanceNoticeIds = new Set();
+    const dismissedMaintenanceNoticeIds = new Set();
     let activeAnalyticsPage = null;
     let activeAnalyticsPageStartedAt = 0;
 
@@ -69,6 +76,115 @@
                 });
         }
         await profileOnboardingPromise;
+    }
+
+    async function loadMaintenanceToastMarkup() {
+        const host = document.querySelector('[data-maintenance-toast-host]');
+        if (!host) throw new Error('The maintenance notice host is unavailable.');
+        if (host.querySelector('[data-maintenance-toast-stack]')) return;
+        if (!maintenanceToastMarkupPromise) {
+            maintenanceToastMarkupPromise = fetch('/components/maintenance/toast.post-maintenance.html?v=maintenance-toast-v1', { cache: 'no-store' })
+                .then(async response => {
+                    if (!response.ok) throw new Error('The maintenance notice component could not be loaded.');
+                    host.innerHTML = await response.text();
+                    if (!host.querySelector('[data-maintenance-toast-stack] template[data-maintenance-toast-template]')) {
+                        throw new Error('The maintenance notice component is invalid.');
+                    }
+                })
+                .catch(error => {
+                    maintenanceToastMarkupPromise = null;
+                    throw error;
+                });
+        }
+        await maintenanceToastMarkupPromise;
+    }
+
+    function formatMaintenanceTime(value) {
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) throw new Error('A maintenance notice has an invalid time.');
+        const time = formatPhtDate(date, { hour: 'numeric', minute: '2-digit' });
+        const dateKey = phtDateKey(date);
+        if (dateKey === phtDateKey(new Date())) return `${time} today (PHT)`;
+        return `${time} on ${formatPhtDate(date, { day: '2-digit', month: '2-digit', year: 'numeric' })} (PHT)`;
+    }
+
+    async function refreshMaintenanceToasts() {
+        if (!currentAccount || maintenanceToastRequestInFlight || document.visibilityState === 'hidden') return;
+        maintenanceToastRequestInFlight = true;
+        try {
+            await loadMaintenanceToastMarkup();
+            const host = document.querySelector('[data-maintenance-toast-host]');
+            const stack = host?.querySelector('[data-maintenance-toast-stack]');
+            const template = stack?.querySelector('template[data-maintenance-toast-template]');
+            if (!stack || !template) throw new Error('The maintenance notice component is invalid.');
+
+            const result = await api('/maintenance/notices');
+            if (!Array.isArray(result.items)) throw new Error('The maintenance notice response is invalid.');
+            const activeIds = new Set(result.items.map(item => String(item.id)));
+            stack.querySelectorAll('[data-maintenance-toast]').forEach(toast => {
+                if (activeIds.has(toast.dataset.maintenanceNoticeId)) return;
+                renderedMaintenanceNoticeIds.delete(toast.dataset.maintenanceNoticeId);
+                toast.remove();
+            });
+
+            for (const item of result.items) {
+                const id = String(item.id ?? '');
+                if (!id || renderedMaintenanceNoticeIds.has(id) || dismissedMaintenanceNoticeIds.has(id)) continue;
+                const toast = template.content.firstElementChild?.cloneNode(true);
+                if (!(toast instanceof HTMLElement)) throw new Error('The maintenance notice template is invalid.');
+                toast.dataset.maintenanceNoticeId = id;
+                toast.querySelector('[data-maintenance-author]').textContent = `Developer: ${item.author_name || 'PALs staff'}`;
+                toast.querySelector('[data-maintenance-message]').textContent = item.message_body || '';
+                const scheduledTime = toast.querySelector('[data-maintenance-time]');
+                scheduledTime.dateTime = item.maintenance_at_utc;
+                scheduledTime.textContent = formatMaintenanceTime(item.maintenance_at_utc);
+                toast.querySelector('[data-maintenance-dismiss]').addEventListener('click', () => {
+                    dismissedMaintenanceNoticeIds.add(id);
+                    renderedMaintenanceNoticeIds.delete(id);
+                    toast.remove();
+                });
+                stack.append(toast);
+                renderedMaintenanceNoticeIds.add(id);
+            }
+        } catch (error) {
+            console.error('Unable to load maintenance notices:', error);
+        } finally {
+            maintenanceToastRequestInFlight = false;
+        }
+    }
+
+    function startMaintenanceNoticePolling() {
+        if (maintenanceToastPollTimer) return;
+        void refreshMaintenanceToasts();
+        maintenanceToastPollTimer = window.setInterval(() => {
+            void refreshMaintenanceToasts();
+        }, 60_000);
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') void refreshMaintenanceToasts();
+        });
+    }
+
+    async function refreshSessionWorkflow() {
+        if (!currentAccount || sessionStatusPollInFlight || document.visibilityState === 'hidden') return;
+        sessionStatusPollInFlight = true;
+        try {
+            const sessions = (await api('/sessions')).items || [];
+            const activePage = document.querySelector('.nav-item.active')?.dataset.page;
+            if (activePage === 'sessions') renderSessions(sessions);
+            if (activePage === 'home') renderHomeSessions(sessions);
+        } catch (error) {
+            console.error('Unable to refresh session data:', error);
+        } finally {
+            sessionStatusPollInFlight = false;
+        }
+    }
+
+    function startSessionStatusPolling() {
+        if (sessionStatusPollTimer) return;
+        void refreshSessionWorkflow();
+        sessionStatusPollTimer = window.setInterval(() => {
+            void refreshSessionWorkflow();
+        }, 15000);
     }
 
     function hydrateTutorFavorites(list) {
@@ -141,6 +257,7 @@
             const body = await api('/me');
             const account = body.account || body;
             currentAccount = account;
+            startMaintenanceNoticePolling();
             let newAccountOnboardingEmail = null;
             try {
                 newAccountOnboardingEmail = sessionStorage.getItem('pals:new-account-onboarding-email');
@@ -426,6 +543,19 @@
         if (!list) return;
         const empty = document.querySelector('[data-tutor-empty]');
         const count = document.querySelector('[data-tutor-count]');
+        const entries = groupTutorRecommendations(items);
+        if (count) count.textContent = String(entries.length);
+        document.querySelectorAll('[data-open-learning-request]').forEach(button => { button.hidden = false; });
+        list.innerHTML = entries.map(({ item, subjects }) => recommendationCard(item, 'tutor', false, subjects)).join('');
+        hydrateTutorFavorites(list);
+        if (empty) {
+            empty.textContent = entries.length ? 'No tutors match those filters.' : 'No verified peer tutors match your open learning requests yet. Post a request to find a tutor.';
+            empty.hidden = entries.length > 0;
+        }
+        bindDirectoryFilter('tutor');
+    }
+
+    function groupTutorRecommendations(items) {
         const tutors = new Map();
         items.forEach(item => {
             const key = String(item.candidateUserId);
@@ -437,16 +567,7 @@
             if (Number(item.score) > Number(existing.item.score)) existing.item = item;
             if (item.subject && !existing.subjects.includes(item.subject)) existing.subjects.push(item.subject);
         });
-        const entries = [...tutors.values()];
-        if (count) count.textContent = String(entries.length);
-        document.querySelectorAll('[data-open-learning-request]').forEach(button => { button.hidden = false; });
-        list.innerHTML = entries.map(({ item, subjects }) => recommendationCard(item, 'tutor', false, subjects)).join('');
-        hydrateTutorFavorites(list);
-        if (empty) {
-            empty.textContent = entries.length ? 'No tutors match those filters.' : 'No verified peer tutors match your open learning requests yet. Post a request to find a tutor.';
-            empty.hidden = entries.length > 0;
-        }
-        bindDirectoryFilter('tutor');
+        return [...tutors.values()];
     }
 
     function renderTutees(items) {
@@ -478,18 +599,61 @@
         };
     }
 
-    function renderHomeRequests(items) {
+    function renderHomeTutors(items) {
         const list = document.querySelector('.home-tutor-grid');
         if (!list) return;
+        const entries = groupTutorRecommendations(items).slice(0, 4);
         const title = document.querySelector('#matchesTitle');
-        if (title) title.textContent = 'Open requests from students';
-        const description = list.closest('.home-section')?.querySelector('.topbar-sub');
-        if (description) description.textContent = 'Offer peer support to students looking for help.';
-        const browse = list.closest('.home-section')?.querySelector('[data-navigate="tutees"]');
-        if (browse) browse.textContent = 'Browse all requests';
-        list.innerHTML = items.length
-            ? items.slice(0, 4).map(item => recommendationCard(asTuteeRecommendation(item), 'tutee', true)).join('')
-            : '<p class="empty-state" data-home-empty>No open student requests right now. You can still find a tutor or post a learning request.</p>';
+        if (title) title.textContent = 'Recommended peer tutors';
+        const section = list.closest('.home-section');
+        section?.querySelectorAll('[data-home-filter]').forEach(button => {
+            const isAll = button.dataset.homeFilter === 'all';
+            button.classList.toggle('active', isAll);
+            button.setAttribute('aria-pressed', String(isAll));
+        });
+        const description = section?.querySelector('.topbar-sub');
+        if (description) description.textContent = 'Browse tutors recommended from your learning requests.';
+        const browse = section?.querySelector('[data-navigate="tutors"]');
+        if (browse) browse.textContent = 'Browse tutors';
+        const filters = section?.querySelector('.home-filters');
+        if (filters) filters.setAttribute('aria-label', 'Filter tutor matches by subject');
+        list.innerHTML = entries.map(({ item, subjects }) => recommendationCard(item, 'tutor', true, subjects)).join('');
+        const empty = document.createElement('p');
+        empty.className = 'empty-state';
+        empty.dataset.homeEmpty = '';
+        empty.hidden = entries.length > 0;
+        empty.textContent = entries.length
+            ? 'No tutors match this subject yet.'
+            : 'No verified peer tutors match your open learning requests yet. Post a request to find tutor matches.';
+        list.append(empty);
+        bindHomeTutorFilters();
+    }
+
+    function bindHomeTutorFilters() {
+        document.querySelectorAll('[data-home-filter]').forEach(button => {
+            if (button.dataset.homeFilterBound) return;
+            button.dataset.homeFilterBound = 'true';
+            button.addEventListener('click', () => {
+                const selected = button.dataset.homeFilter || 'all';
+                document.querySelectorAll('[data-home-filter]').forEach(filter => {
+                    const isSelected = filter === button;
+                    filter.classList.toggle('active', isSelected);
+                    filter.setAttribute('aria-pressed', String(isSelected));
+                });
+                const cards = [...document.querySelectorAll('.home-tutor-grid [data-home-tutor]')];
+                const visible = cards.filter(card => {
+                    const matches = selected === 'all' || (card.dataset.subjects || '').split(',').includes(selected);
+                    card.hidden = !matches;
+                    return matches;
+                }).length;
+                const empty = document.querySelector('[data-home-empty]');
+                if (empty) {
+                    empty.hidden = visible > 0;
+                    if (cards.length && visible === 0)
+                        empty.textContent = `No recommended tutors match ${button.textContent.trim()} yet.`;
+                }
+            });
+        });
     }
 
     function bindDirectoryFilter(kind) {
@@ -545,7 +709,9 @@
                 ? '<div class="session-card-actions"><button class="text-button" type="button" data-session-action="complete">Mark complete</button><button class="text-button danger-text" type="button" data-session-action="cancel">Cancel</button></div>'
                 : status === 'requested'
                     ? item.current_participation_status === 'invited'
-                        ? '<div class="session-card-actions"><button class="text-button" type="button" data-session-action="confirm">Confirm session</button><button class="text-button danger-text" type="button" data-session-action="decline">Decline</button></div>'
+                        ? item.current_participant_role === 'tutee'
+                            ? '<div class="session-card-actions"><button class="text-button" type="button" data-session-action="respond">Respond in chat</button></div>'
+                            : '<div class="session-card-actions"><button class="text-button" type="button" data-session-action="confirm">Confirm session</button><button class="text-button danger-text" type="button" data-session-action="decline">Decline</button></div>'
                         : '<div class="session-card-actions"><button class="text-button danger-text" type="button" data-session-action="cancel">Withdraw request</button></div>'
                     : '';
             const statusLabel = rawStatus === 'requested' ? 'Awaiting response' : rawStatus === 'confirmed' ? 'Confirmed' : rawStatus === 'no_show' ? 'No-show' : rawStatus;
@@ -565,7 +731,7 @@
                     ? 'Today'
                     : formatPhtDate(date, { weekday: 'short' });
             const fullDateTime = Number.isNaN(date.getTime()) ? '' : `${formatPhtDate(date, { dateStyle: 'medium', timeStyle: 'short' })} PHT`;
-            return `<article class="session-card" tabindex="0" aria-keyshortcuts="Shift+F10" data-session-card data-live-session data-session-id="${escapeHtml(item.id)}" data-session-date="${escapeHtml(dateKey)}" data-status="${escapeHtml(status)}" data-session-role="${escapeHtml(item.current_participant_role || '')}" data-session-created="${escapeHtml(item.created_at || '')}" data-session-start="${escapeHtml(item.scheduled_start_utc || '')}" data-session-end="${escapeHtml(item.scheduled_end_utc || '')}"><div class="session-date-block"><span>${escapeHtml(dateLabel)}</span><strong>${escapeHtml(time)}</strong><small>${escapeHtml(period)}</small></div><div class="session-card-main"><div class="session-card-top"><span class="tag blue">${escapeHtml(item.subject)}</span><span class="session-status" data-session-status-label>${escapeHtml(statusLabel)}</span></div><h3>${escapeHtml(item.subject)}</h3>${peer}<p>${escapeHtml(fullDateTime)}</p></div>${actions}</article>`;
+            return `<article class="session-card" tabindex="0" aria-keyshortcuts="Shift+F10" data-session-card data-live-session data-session-id="${escapeHtml(item.id)}" data-request-id="${escapeHtml(item.learning_request_id || '')}" data-conversation-id="${escapeHtml(item.conversation_id || '')}" data-session-date="${escapeHtml(dateKey)}" data-status="${escapeHtml(status)}" data-session-role="${escapeHtml(item.current_participant_role || '')}" data-session-created="${escapeHtml(item.created_at || '')}" data-session-start="${escapeHtml(item.scheduled_start_utc || '')}" data-session-end="${escapeHtml(item.scheduled_end_utc || '')}" data-session-subject="${escapeHtml(item.subject || '')}" data-session-peer="${escapeHtml(item.peer_name || '')}"><div class="session-date-block"><span>${escapeHtml(dateLabel)}</span><strong>${escapeHtml(time)}</strong><small>${escapeHtml(period)}</small></div><div class="session-card-main"><div class="session-card-top"><span class="tag blue">${escapeHtml(item.subject)}</span><span class="session-status" data-session-status-label>${escapeHtml(statusLabel)}</span></div><h3>${escapeHtml(item.subject)}</h3>${peer}<p>${escapeHtml(fullDateTime)}</p></div>${actions}</article>`;
         }).join('') : '';
         list.insertAdjacentHTML('beforeend', '<p class="empty-state" data-session-empty hidden>No sessions in this view yet. Find a peer match to get started.</p>');
         document.querySelector('[data-session-filter]')?.dispatchEvent(new Event('change'));
@@ -1482,11 +1648,12 @@
             const account = await hydrateAccount();
             if (account && account.profile_complete !== true && account.profileComplete !== true)
                 return;
+            if (canCreateLearningRequests(account)) startSessionStatusPolling();
             if (pageUrl === 'help') await initializeSupportChat();
             if (pageUrl === 'home') {
-                const [dashboard, requests, sessions] = await Promise.all([
+                const [dashboard, recommendations, sessions] = await Promise.all([
                     api('/dashboard'),
-                    api('/tutees'),
+                    api('/connect/recommendations?direction=tutors'),
                     api('/sessions')
                 ]);
                 const values = {
@@ -1496,7 +1663,7 @@
                     requests: dashboard.open_requests
                 };
                 Object.entries(values).forEach(([key, value]) => { const node = document.querySelector(`[data-home-stat="${key}"]`); if (node) node.textContent = value ?? 0; });
-                renderHomeRequests(requests.items || []);
+                renderHomeTutors(recommendations.items || []);
                 renderHomeSessions(sessions.items || []);
             }
             if (pageUrl === 'tutors') {
@@ -1563,7 +1730,7 @@
         } catch (error) {
             const target = document.querySelector('.content');
             if (target) status(target.querySelector('.form-status'), error.message, true);
-            if (pageUrl === 'home') status(document.querySelector('[data-home-empty]'), 'Open student requests are unavailable right now.', true);
+            if (pageUrl === 'home') status(document.querySelector('[data-home-empty]'), 'Tutor recommendations are unavailable right now.', true);
             if (pageUrl === 'analytics') status(document.querySelector('[data-analytics-consent-status]'), error.message, true);
             if (pageUrl === 'settings') status(document.querySelector('[data-settings-status]'), error.message, true);
             if (pageUrl === 'resources') {
@@ -1924,6 +2091,25 @@
             const card = sessionAction.closest('[data-live-session]');
             const id = card?.dataset.sessionId;
             const action = sessionAction.dataset.sessionAction;
+            if (action === 'respond' && card) {
+                const conversationId = Number(card.dataset.conversationId);
+                const errorStatus = document.querySelector('[data-session-status-message]');
+                if (!Number.isSafeInteger(conversationId) || conversationId <= 0) {
+                    status(errorStatus, 'This session request has no chat conversation yet.', true);
+                    if (errorStatus) errorStatus.hidden = false;
+                    return;
+                }
+                try {
+                    sessionStorage.setItem('pals:openConversationId', String(conversationId));
+                } catch (error) {
+                    console.error('Unable to open the session request conversation:', error);
+                    status(errorStatus, 'The conversation could not be opened. Please go to Messages and select it.', true);
+                    if (errorStatus) errorStatus.hidden = false;
+                    return;
+                }
+                document.querySelector('.nav-item[data-page="messages"]')?.click();
+                return;
+            }
             const nextStatus = action === 'complete' ? 'completed' : action === 'confirm' ? 'confirmed' : 'cancelled';
             if (!id) return;
             sessionAction.disabled = true;

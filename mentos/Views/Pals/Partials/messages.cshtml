@@ -62,6 +62,23 @@
 
                 <div class="message-stream" data-message-list role="log" aria-live="polite" aria-relevant="additions text" tabindex="0"></div>
 
+                <section class="message-session-offer" data-chat-session-offer role="region" aria-label="Session request for this conversation" hidden>
+                    <div class="message-session-offer-copy">
+                        <strong data-chat-session-offer-title></strong>
+                        <p data-chat-session-offer-description></p>
+                    </div>
+                    <div class="message-session-offer-actions" data-chat-session-offer-actions>
+                        <button class="btn-ghost" type="button" data-chat-session-request-action="decline">Decline</button>
+                        <button class="btn-primary" type="button" data-chat-session-request-action="confirm">Accept session</button>
+                    </div>
+                    <div class="message-session-offer-actions" data-chat-request-dispositions hidden>
+                        <button class="btn-ghost" type="button" data-chat-request-disposition="archive">Archive request</button>
+                        <button class="btn-ghost" type="button" data-chat-request-disposition="keep">Keep post up</button>
+                        <button class="btn-primary" type="button" data-chat-request-disposition="delete">Remove post</button>
+                    </div>
+                    <p class="message-session-offer-status" data-chat-session-offer-status role="status" aria-live="polite"></p>
+                </section>
+
                 <div class="message-quick-replies" id="messageQuickReplies" aria-label="Suggested replies" hidden>
                     <span>Quick reply</span>
                     <button type="button" data-message-reply="Thanks, that helps!">Thanks, that helps!</button>

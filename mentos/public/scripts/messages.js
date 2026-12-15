@@ -76,6 +76,12 @@
         const announcementNote = workspace.querySelector('[data-announcement-note]');
         const errorElement = document.querySelector('[data-message-error]');
         const conversationsCount = workspace.querySelector('[data-message-count]');
+        const sessionOffer = workspace.querySelector('[data-chat-session-offer]');
+        const sessionOfferTitle = workspace.querySelector('[data-chat-session-offer-title]');
+        const sessionOfferDescription = workspace.querySelector('[data-chat-session-offer-description]');
+        const sessionOfferStatus = workspace.querySelector('[data-chat-session-offer-status]');
+        const sessionOfferActions = workspace.querySelector('[data-chat-session-offer-actions]');
+        const requestDispositionActions = workspace.querySelector('[data-chat-request-dispositions]');
         const conversations = new Map();
         let selectedConversationId = null;
         let activeChannel = null;
@@ -98,6 +104,7 @@
         let statusEntry = null;
         let typingErrorMessage = null;
         let activeSenderMenuTrigger = null;
+        let sessionOfferRequest = 0;
 
         function setQuickRepliesOpen(open) {
             quickReplies.hidden = !open;
@@ -646,6 +653,172 @@
             }
         }
 
+        function setSessionOfferStatus(message, isError = false) {
+            if (!sessionOfferStatus) return;
+            sessionOfferStatus.textContent = message;
+            sessionOfferStatus.classList.toggle('form-status-error', isError);
+        }
+
+        function hideSessionOffer() {
+            if (!sessionOffer) return;
+            sessionOffer.hidden = true;
+            sessionOffer.removeAttribute('data-session-id');
+            sessionOffer.removeAttribute('data-request-id');
+            sessionOffer.removeAttribute('data-mode');
+            if (sessionOfferActions) sessionOfferActions.hidden = false;
+            if (requestDispositionActions) requestDispositionActions.hidden = true;
+            setSessionOfferStatus('');
+        }
+
+        function renderChatSessionOffer(sessions, conversationId) {
+            const conversation = conversations.get(conversationId);
+            if (!sessionOffer || !sessionOfferTitle || !sessionOfferDescription
+                || !sessionOfferActions || !requestDispositionActions
+                || !conversation || activeChannel !== 'conversation') {
+                hideSessionOffer();
+                return;
+            }
+
+            const pendingOffer = sessions.find(session =>
+                Number(session.conversation_id) === conversationId
+                && session.session_status === 'requested'
+                && session.current_participant_role === 'tutee'
+                && session.current_participation_status === 'invited'
+                && session.learning_request_id);
+            if (pendingOffer) {
+                const sessionId = String(pendingOffer.id);
+                const requestId = String(pendingOffer.learning_request_id);
+                const modeChanged = sessionOffer.dataset.mode !== 'offer'
+                    || sessionOffer.dataset.sessionId !== sessionId;
+                sessionOffer.dataset.mode = 'offer';
+                sessionOffer.dataset.sessionId = sessionId;
+                sessionOffer.dataset.requestId = requestId;
+                sessionOfferTitle.textContent = 'Tutor session request';
+                sessionOfferDescription.textContent =
+                    `${conversation.peerName || 'Your tutor'} sent a session request for ${pendingOffer.subject || conversation.subject}. You can accept or decline here and continue chatting.`;
+                sessionOfferActions.hidden = false;
+                requestDispositionActions.hidden = true;
+                if (modeChanged) setSessionOfferStatus('');
+                sessionOffer.querySelectorAll('button').forEach(button => { button.disabled = false; });
+                sessionOffer.hidden = false;
+                return;
+            }
+
+            const acceptedInConversation = sessions.find(session =>
+                Number(session.conversation_id) === conversationId
+                && session.session_status === 'confirmed'
+                && session.current_participant_role === 'tutee'
+                && session.learning_request_status === 'matched'
+                && session.learning_request_id);
+            const latestAccepted = acceptedInConversation && sessions
+                .filter(session =>
+                    String(session.learning_request_id) === String(acceptedInConversation.learning_request_id)
+                    && session.session_status === 'confirmed'
+                    && session.current_participant_role === 'tutee'
+                    && session.learning_request_status === 'matched')
+                .sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at))[0];
+            if (latestAccepted && Number(latestAccepted.conversation_id) === conversationId) {
+                const sessionId = String(latestAccepted.id);
+                const requestId = String(latestAccepted.learning_request_id);
+                const modeChanged = sessionOffer.dataset.mode !== 'disposition'
+                    || sessionOffer.dataset.sessionId !== sessionId;
+                sessionOffer.dataset.mode = 'disposition';
+                sessionOffer.dataset.sessionId = sessionId;
+                sessionOffer.dataset.requestId = requestId;
+                sessionOfferTitle.textContent = 'Session accepted';
+                sessionOfferDescription.textContent =
+                    `Choose whether to archive this request, keep it open for more tutor offers, or remove it from discovery. Your chat stays available.`;
+                sessionOfferActions.hidden = true;
+                requestDispositionActions.hidden = false;
+                if (modeChanged) setSessionOfferStatus('');
+                sessionOffer.querySelectorAll('button').forEach(button => { button.disabled = false; });
+                sessionOffer.hidden = false;
+                return;
+            }
+
+            hideSessionOffer();
+        }
+
+        async function refreshChatSessionOffer() {
+            if (!sessionOffer) return;
+            const conversationId = selectedConversationId;
+            const request = ++sessionOfferRequest;
+            if (!conversationId || activeChannel !== 'conversation') {
+                hideSessionOffer();
+                return;
+            }
+            try {
+                const sessions = (await api('/sessions')).items || [];
+                if (request !== sessionOfferRequest || selectedConversationId !== conversationId) return;
+                renderChatSessionOffer(sessions, conversationId);
+            } catch (error) {
+                console.error('Unable to refresh this conversation’s session request:', error);
+                if (request === sessionOfferRequest && !sessionOffer.hidden) {
+                    setSessionOfferStatus(`Session request status could not be refreshed: ${error.message}`, true);
+                }
+            }
+        }
+
+        async function respondToSessionOffer(status) {
+            const sessionId = Number(sessionOffer?.dataset.sessionId);
+            if (!sessionOffer || sessionOffer.dataset.mode !== 'offer'
+                || !Number.isSafeInteger(sessionId) || sessionId <= 0
+                || !['confirmed', 'cancelled'].includes(status)) return;
+            const buttons = sessionOffer.querySelectorAll('button');
+            buttons.forEach(button => { button.disabled = true; });
+            setSessionOfferStatus(status === 'confirmed' ? 'Accepting session…' : 'Declining session…');
+            try {
+                await api(`/sessions/${sessionId}`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ status })
+                });
+                setSessionOfferStatus(status === 'confirmed' ? 'Session accepted.' : 'Session declined.');
+                void loadConversationList();
+                await refreshChatSessionOffer();
+            } catch (error) {
+                setSessionOfferStatus(error.message, true);
+                buttons.forEach(button => { button.disabled = false; });
+            }
+        }
+
+        async function setChatRequestDisposition(disposition) {
+            const requestId = Number(sessionOffer?.dataset.requestId);
+            if (!sessionOffer || sessionOffer.dataset.mode !== 'disposition'
+                || !Number.isSafeInteger(requestId) || requestId <= 0
+                || !['archive', 'keep', 'delete'].includes(disposition)) return;
+            const buttons = sessionOffer.querySelectorAll('button');
+            buttons.forEach(button => { button.disabled = true; });
+            setSessionOfferStatus('Updating your learning request…');
+            try {
+                await api(`/learning-requests/${requestId}/disposition`, {
+                    method: 'POST',
+                    body: JSON.stringify({ disposition })
+                });
+                setSessionOfferStatus('Learning request updated.');
+                void loadConversationList();
+                await refreshChatSessionOffer();
+            } catch (error) {
+                setSessionOfferStatus(error.message, true);
+                buttons.forEach(button => { button.disabled = false; });
+            }
+        }
+
+        sessionOffer?.addEventListener('click', event => {
+            const target = event.target instanceof Element ? event.target : null;
+            const sessionAction = target?.closest('[data-chat-session-request-action]');
+            if (sessionAction) {
+                event.preventDefault();
+                void respondToSessionOffer(
+                    sessionAction.dataset.chatSessionRequestAction === 'confirm' ? 'confirmed' : 'cancelled');
+                return;
+            }
+            const disposition = target?.closest('[data-chat-request-disposition]');
+            if (disposition) {
+                event.preventDefault();
+                void setChatRequestDisposition(disposition.dataset.chatRequestDisposition);
+            }
+        });
+
         async function openConversation(conversationId) {
             const conversation = conversations.get(conversationId);
             if (!conversation) return;
@@ -686,6 +859,7 @@
 
             renderList();
             void pollTyping();
+            void refreshChatSessionOffer();
             try {
                 await loadMessages(conversationId);
             } catch (error) {
@@ -697,6 +871,8 @@
             stopTyping();
             closeSenderMenus();
             selectedConversationId = null;
+            sessionOfferRequest++;
+            hideSessionOffer();
             activeChannel = 'announcements';
             selectionEmpty.hidden = true;
             thread.hidden = false;
@@ -734,11 +910,34 @@
                 }
                 setError('');
                 renderList();
-                if (selectedConversationId && conversations.has(selectedConversationId)) {
+                let requestedConversationId = null;
+                let requestedConversationWasInvalid = false;
+                try {
+                    const requestedConversation = sessionStorage.getItem('pals:openConversationId');
+                    if (requestedConversation !== null) {
+                        sessionStorage.removeItem('pals:openConversationId');
+                        const parsedId = Number(requestedConversation);
+                        if (Number.isSafeInteger(parsedId) && parsedId > 0 && conversations.has(parsedId)) {
+                            requestedConversationId = parsedId;
+                        } else {
+                            requestedConversationWasInvalid = true;
+                        }
+                    }
+                } catch (error) {
+                    console.error('Unable to read the requested session conversation:', error);
+                    setError('The selected session conversation could not be opened.');
+                }
+                if (requestedConversationId !== null) {
+                    await openConversation(requestedConversationId);
+                } else if (requestedConversationWasInvalid) {
+                    setError('That session conversation is no longer available.');
+                } else if (selectedConversationId && conversations.has(selectedConversationId)) {
                     await loadMessages(selectedConversationId);
                 } else if (selectedConversationId) {
                     stopTyping();
                     selectedConversationId = null;
+                    sessionOfferRequest++;
+                    hideSessionOffer();
                     activeChannel = null;
                     thread.hidden = true;
                     selectionEmpty.hidden = false;
@@ -818,6 +1017,8 @@
             stopTyping();
             closeSenderMenus();
             selectedConversationId = null;
+            sessionOfferRequest++;
+            hideSessionOffer();
             activeChannel = null;
             selectionEmpty.hidden = false;
             thread.hidden = true;
@@ -921,11 +1122,16 @@
 
         renderList();
         void loadConversationList();
-        refreshTimer = window.setInterval(() => void loadConversationList(), 15000);
+        refreshTimer = window.setInterval(() => {
+            void loadConversationList();
+            void refreshChatSessionOffer();
+        }, 15000);
         typingPollTimer = window.setInterval(() => void pollTyping(), 3000);
 
         return () => {
             stopTyping();
+            sessionOfferRequest++;
+            hideSessionOffer();
             document.removeEventListener('pointerdown', handleOutsideSendOptions);
             document.removeEventListener('click', handleSenderMenuOutsideClick);
             messageList.removeEventListener('click', handleMessageListClick);

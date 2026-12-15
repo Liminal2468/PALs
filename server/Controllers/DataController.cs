@@ -716,6 +716,32 @@ public sealed class DataController : ControllerBase
         return Ok(new { items = rows });
     }
 
+    // TODO: notif - build the Mentos user notification UI over this feed.
+    [HttpGet("notifications")]
+    public async Task<IActionResult> Notifications(
+        [FromQuery] int limit = 50,
+        CancellationToken cancellationToken = default)
+    {
+        var current = await CurrentUser(cancellationToken);
+        if (current.Error is not null) return current.Error;
+        if (limit is < 1 or > 100)
+            return BadRequest(Error("invalid_notification_limit", "Notification limit must be between 1 and 100."));
+        var feed = await store.ListUserNotificationsAsync(current.User!.Id, limit, cancellationToken);
+        return Ok(new { items = feed.Items, unreadCount = feed.UnreadCount });
+    }
+
+    [HttpPatch("notifications/{id:long}/read")]
+    public async Task<IActionResult> MarkNotificationRead(long id, CancellationToken cancellationToken)
+    {
+        var current = await CurrentUser(cancellationToken);
+        if (current.Error is not null) return current.Error;
+        if (id <= 0)
+            return BadRequest(Error("invalid_notification_id", "A valid notification ID is required."));
+        if (!await store.MarkUserNotificationReadAsync(current.User!.Id, id, cancellationToken))
+            return NotFound(Error("notification_not_found", "The notification was not found."));
+        return Ok(new { id, read = true });
+    }
+
     [HttpGet("tutees")]
     public async Task<IActionResult> Tutees(CancellationToken cancellationToken)
     {
@@ -875,7 +901,8 @@ public sealed class DataController : ControllerBase
             SELECT lr.id, s.name AS subject, lr.topic_id, lr.current_proficiency, lr.requested_help,
                    lr.preferred_format, lr.request_status, lr.created_at, lr.updated_at
             FROM learning_requests lr JOIN subjects s ON s.id = lr.subject_id
-            WHERE lr.tutee_user_id = @id ORDER BY lr.created_at DESC
+            WHERE lr.tutee_user_id = @id AND lr.request_status <> 'deleted'
+            ORDER BY lr.created_at DESC
             """, cancellationToken, ("@id", current.User!.Id));
         return Ok(new { items = rows });
     }
@@ -923,6 +950,32 @@ public sealed class DataController : ControllerBase
         }
     }
 
+    [HttpPost("learning-requests/{id:long}/disposition")]
+    public async Task<IActionResult> SetLearningRequestDisposition(
+        long id,
+        [FromBody] JsonElement body,
+        CancellationToken cancellationToken)
+    {
+        var current = await CurrentUser(cancellationToken);
+        if (current.Error is not null) return current.Error;
+        if (!PeerRequestAccessPolicy.CanBrowseOpenRequests(current.User!.Role))
+            return Forbidden("Only student peer accounts can manage their learning requests.");
+        var disposition = String(body, "disposition");
+        if (disposition is not ("archive" or "keep" or "delete"))
+            return BadRequest(Error("invalid_request_disposition", "Choose archive, keep, or delete."));
+
+        var result = await store.SetLearningRequestDispositionAsync(
+            current.User.Id, id, disposition, cancellationToken);
+        return result switch
+        {
+            LearningRequestDispositionResult.Updated =>
+                Ok(new { requestId = id, status = disposition == "keep" ? "open" : disposition == "archive" ? "archived" : "deleted" }),
+            LearningRequestDispositionResult.NotFound =>
+                NotFound(Error("learning_request_not_found", "The learning request was not found.")),
+            _ => Conflict(Error("learning_request_not_ready", "Accept a tutor's session request before changing this post.")),
+        };
+    }
+
     [HttpGet("sessions")]
     public async Task<IActionResult> Sessions(CancellationToken cancellationToken)
     {
@@ -930,6 +983,21 @@ public sealed class DataController : ControllerBase
         if (current.Error is not null) return current.Error;
         var rows = await store.QueryAsync("""
             SELECT ss.id, s.name AS subject, ss.scheduled_start_utc, ss.scheduled_end_utc,
+                   (SELECT c.id
+                    FROM conversations c
+                    WHERE c.study_session_id = ss.id AND c.archived_at IS NULL
+                    LIMIT 1) AS conversation_id,
+                   (SELECT mr.learning_request_id
+                    FROM session_match_recommendations request_link
+                    JOIN match_recommendations mr ON mr.id = request_link.match_recommendation_id
+                    WHERE request_link.study_session_id = ss.id
+                    LIMIT 1) AS learning_request_id,
+                   (SELECT lr.request_status
+                    FROM session_match_recommendations request_link
+                    JOIN match_recommendations mr ON mr.id = request_link.match_recommendation_id
+                    JOIN learning_requests lr ON lr.id = mr.learning_request_id
+                    WHERE request_link.study_session_id = ss.id
+                    LIMIT 1) AS learning_request_status,
                    ss.session_status, ss.created_by_user_id, ss.created_at,
                    mine.participant_role AS current_participant_role,
                    mine.participation_status AS current_participation_status,
@@ -1079,6 +1147,20 @@ public sealed class DataController : ControllerBase
                 current.User!.Role,
                 includeArchived: false,
                 cancellationToken),
+        });
+    }
+
+    [HttpGet("maintenance/notices")]
+    [EnableRateLimiting("chat-read")]
+    public async Task<IActionResult> MaintenanceNotices(CancellationToken cancellationToken)
+    {
+        var current = await CurrentUser(cancellationToken);
+        if (current.Error is not null) return current.Error;
+
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new
+        {
+            items = await store.ListMaintenanceNoticesAsync(activeOnly: true, limit: 5, cancellationToken),
         });
     }
 
@@ -1989,9 +2071,11 @@ public sealed class DataController : ControllerBase
               AND NOT EXISTS (
                   SELECT 1
                   FROM match_recommendations declined
-                  WHERE declined.learning_request_id = lr.id
+                  JOIN learning_requests declined_request
+                    ON declined_request.id = declined.learning_request_id
+                  WHERE declined_request.tutee_user_id = lr.tutee_user_id
                     AND declined.tutor_user_id = ts.tutor_user_id
-                    AND declined.recommendation_status = 'declined'
+                    AND declined.declined_until > UTC_TIMESTAMP(3)
               )
             ORDER BY lr.created_at DESC, tutor.display_name
             """, cancellationToken,

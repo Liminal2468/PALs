@@ -87,6 +87,64 @@
                         <div class="support-chat-composer-actions"><span>Visible to the selected audience · Markdown supported, HTML disabled</span><button class="btn-primary" type="submit" data-announcement-submit>Publish</button></div>
                         <p class="form-status" data-announcement-status role="status" aria-live="polite"></p>
                     </form>
+
+                    <section class="maintenance-scheduler" aria-labelledby="maintenanceSchedulerTitle">
+                        <div class="section-header">
+                            <div>
+                                <h3 class="section-title" id="maintenanceSchedulerTitle">Maintenance notice</h3>
+                                <p class="topbar-sub">Published immediately to all PALs learners and shown until the expiry time. All times use Asia/Manila (PHT).</p>
+                            </div>
+                        </div>
+                        <div class="maintenance-scheduler-grid">
+                            <section class="session-calendar panel maintenance-calendar" data-maintenance-calendar aria-labelledby="maintenanceCalendarTitle">
+                                <div class="session-calendar-header">
+                                    <div>
+                                        <h4 class="section-title" id="maintenanceCalendarTitle">Planned maintenance</h4>
+                                        <p class="session-calendar-caption" data-maintenance-calendar-selection role="status" aria-live="polite">Select the expected maintenance date.</p>
+                                    </div>
+                                    <div class="session-calendar-controls">
+                                        <button class="session-calendar-nav" type="button" data-maintenance-calendar-prev aria-label="Previous month">‹</button>
+                                        <h3 data-maintenance-calendar-month aria-live="polite"></h3>
+                                        <button class="session-calendar-nav" type="button" data-maintenance-calendar-next aria-label="Next month">›</button>
+                                        <button class="session-calendar-today" type="button" data-maintenance-calendar-today>Today</button>
+                                    </div>
+                                </div>
+                                <div class="session-calendar-weekdays" aria-hidden="true">
+                                    <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+                                </div>
+                                <div class="session-calendar-days" data-maintenance-calendar-days role="group" aria-label="Maintenance dates in the month"></div>
+                                <div class="session-calendar-footer">
+                                    <span class="session-calendar-legend"><span aria-hidden="true"></span>Planned maintenance</span>
+                                </div>
+                                <label class="maintenance-time-label" for="maintenanceTime">Maintenance time (PHT)
+                                    <input id="maintenanceTime" name="maintenanceTime" type="time" form="maintenanceNoticeForm" data-maintenance-time required>
+                                </label>
+                            </section>
+
+                            <form class="announcement-form support-chat-composer maintenance-notice-form" id="maintenanceNoticeForm" data-maintenance-form>
+                                <label for="maintenanceMessage">Notice text
+                                    <textarea id="maintenanceMessage" name="message" rows="3" maxlength="4000" required>The system will proceed with maintenance</textarea>
+                                </label>
+                                <div class="maintenance-expiry-fields">
+                                    <label for="maintenanceExpiryDate">Popup visible until (PHT)
+                                        <input id="maintenanceExpiryDate" name="expiresDate" type="date" data-maintenance-expiry-date required>
+                                    </label>
+                                    <label for="maintenanceExpiryTime">Expiry time
+                                        <input id="maintenanceExpiryTime" name="expiresTime" type="time" data-maintenance-expiry-time required>
+                                    </label>
+                                </div>
+                                <p class="maintenance-notice-guidance">The notice appears as soon as it is published. Choose a future expiry so it does not remain after the downtime announcement is no longer relevant.</p>
+                                <div class="support-chat-composer-actions">
+                                    <span data-maintenance-author-preview>Sent as the signed-in developer</span>
+                                    <button class="btn-primary" type="submit" data-maintenance-submit>Publish notice</button>
+                                </div>
+                                <p class="form-status" data-maintenance-status role="status" aria-live="polite"></p>
+                            </form>
+                        </div>
+                        <div class="maintenance-notice-history" data-maintenance-notice-list role="region" aria-label="Maintenance notice history">
+                            <p class="support-chat-empty">Open the Announcements tab to load maintenance notices.</p>
+                        </div>
+                    </section>
                 </section>
                 <section class="support-inbox-view" data-support-inbox hidden>
                     <div class="support-ticket-empty" data-admin-ticket-empty>
