@@ -31,7 +31,7 @@ The current application consists of two ASP.NET Core services:
 | Project | Responsibility | Default local URL |
 |---|---|---|
 | [DBSERV](server/) | Authenticated API, database access, matching, sessions, chat, and administration | `http://127.0.0.1:8432` |
-| [Mentos HOST](mentos/) | Browser UI and same-origin API façade; forwards trusted requests to DBSERV | `http://127.0.0.1:8000` |
+| [Mentos HOST](mentos/) | Browser UI and same-origin API facade; forwards trusted requests to DBSERV | `http://127.0.0.1:8000` |
 
 Mentos must be able to reach DBSERV. The browser talks to Mentos, not directly
 to the database. Active application code is C#/.NET 10; older Python and

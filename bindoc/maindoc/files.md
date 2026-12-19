@@ -22,7 +22,7 @@ active ASP.NET Core .NET 10 projects and a separate documentation archive.
 ### MENTOS HOST
 
 `mentos/` is the browser-facing ASP.NET Core host. It serves the protected
-frontend, exposes the `/api/v1` façade, and forwards service requests to
+frontend, exposes the `/api/v1` facade, and forwards service requests to
 DBSERV.
 
 - `mentos/Mentos.Host.csproj` — .NET project definition.

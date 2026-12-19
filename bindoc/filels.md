@@ -88,7 +88,7 @@ stored in source files or schema SQL.
 
 Frontend feature persistence is defined in
 `server/database/schema/schema_v6_frontend_features.sql`. Mentos calls the
-DBSERV `internal/v1` routes through its `/api/v1` façade using the private
+DBSERV `internal/v1` routes through its `/api/v1` facade using the private
 `HOST_SHARED_KEY`. `/connect` and tutor recommendations remain intentionally
 unimplemented until the matching algorithm is approved.
 

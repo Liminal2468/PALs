@@ -240,7 +240,7 @@ only their own resources; edits return a resource to pending moderation.
 | Route | Status |
 |---|---|
 | Provider start/callback | Not implemented; no Google, Entra, or PALs OAuth callback route is active |
-| Signup route | Not implemented; account provisioning currently occurs through the local school-email login façade |
+| Signup route | Not implemented; account provisioning currently occurs through the local school-email login facade |
 
 Recommendation reads are non-persistent. Creating a connection revalidates the
 match, records its recommendation and score, creates a pending session with
