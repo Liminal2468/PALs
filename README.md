@@ -17,7 +17,7 @@ PALs was a private project, developed by students of ITM302 from STI College Cub
 
 > **What is Pals?**
 >
-> PALs is a Peer-Assisted Learning services. It is a web application designed to help Senior High School students of STI College Cubao find tutors and study partners based on their academic needs, subjects, and availability. 
+> PALs is a Peer-Assisted Learning system. It is a web application designed to help Senior High School students of STI College Cubao find tutors and study partners based on their academic needs, subjects, and availability. 
 
 > [!NOTE]
 > This project may require internet access. See [What is DBMAIN?](bindoc/dbmain-whatis.md) for deployment connectivity details.
