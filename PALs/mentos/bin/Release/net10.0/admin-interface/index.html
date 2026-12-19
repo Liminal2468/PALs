@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0057a8">
+    <title>PALs API | Developer login</title>
+    <link rel="stylesheet" href="styles/login.css">
+</head>
+<body>
+    <header class="page-shell topbar">
+        <div class="brand">
+            <img src="z/pals.png" alt="PALs">
+            <span class="brand-name">PALs API</span>
+        </div>
+        <div class="header-actions">
+            <nav class="utility-links" aria-label="Support">
+                <a class="utility-link" href="contactsupport.html">Contact support</a>
+                <a class="utility-link" href="faqs.html">FAQs</a>
+            </nav>
+            <button class="login-link" id="loginTrigger" type="button" aria-haspopup="dialog" aria-controls="loginDialog">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>
+                    <path d="m10 17 5-5-5-5"/>
+                    <path d="M15 12H3"/>
+                </svg>
+                Log in
+            </button>
+        </div>
+    </header>
+
+    <dialog class="login-dialog" id="loginDialog" aria-labelledby="loginDialogTitle" aria-describedby="loginDialogDescription">
+        <div class="dialog-header">
+            <div>
+                <h2 id="loginDialogTitle">Sign in to PALs API</h2>
+                <p id="loginDialogDescription">Use an authorized developer account.</p>
+            </div>
+            <button class="dialog-close" id="closeLoginDialog" type="button" aria-label="Close login options">&times;</button>
+        </div>
+        <div class="login-choice-list" id="loginChoices">
+            <button class="login-choice login-choice-admin" id="adminLoginChoice" type="button">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3 4.5 6v5.5c0 4.7 3.2 7.8 7.5 9.5 4.3-1.7 7.5-4.8 7.5-9.5V6L12 3Z"/>
+                    <path d="m9 12 2 2 4-4"/>
+                </svg>
+                <span>Developer log in</span>
+            </button>
+        </div>
+        <form class="login-form" id="adminLoginForm" novalidate hidden>
+            <button class="login-back" type="button">← Login options</button>
+            <div id="adminEmailStep">
+                <label for="adminEmail">Developer school email</label>
+                <input class="school-email" id="adminEmail" name="email" type="email" autocomplete="username" placeholder="developer@cubao.sti.edu.ph" aria-describedby="adminEmailHint adminEmailError adminLoginStatus" required>
+                <p class="email-hint" id="adminEmailHint">Use an authorized @cubao.sti.edu.ph or @pals.me account.</p>
+                <p class="email-error" id="adminEmailError" aria-live="polite"></p>
+                <button class="login-submit" id="adminEmailContinue" type="submit" disabled>Continue</button>
+            </div>
+            <div id="adminCredentialStep" hidden>
+                <button class="login-back" id="adminChangeEmail" type="button">← Change email</button>
+                <label for="adminPassword" id="adminPasswordLabel">Password</label>
+                <input class="school-email" id="adminPassword" name="password" type="password" autocomplete="current-password" required>
+                <label for="adminMfaCode" id="adminMfaLabel" hidden>Time-based one-time password</label>
+                <input class="school-email" id="adminMfaCode" name="mfaCode" autocomplete="one-time-code" pattern="[A-Za-z0-9 -]{6,20}" minlength="6" maxlength="20" placeholder="Authenticator or recovery code" aria-describedby="adminMfaHint adminLoginStatus" hidden>
+                <p class="email-hint" id="adminMfaHint" hidden>Enter a current authenticator code or an unused recovery code.</p>
+                <div id="adminMfaSetup" hidden>
+                    <p class="email-hint">Set up Google Authenticator for this admin account. Codes are generated on your device; no email inbox is needed.</p>
+                    <div class="authenticator-guide" role="region" aria-label="Google Authenticator setup instructions">
+                        <div class="authenticator-preview" aria-hidden="true">
+                            <div class="authenticator-app-heading">
+                                <span class="authenticator-app-mark">G</span>
+                                <span><strong>Google Authenticator</strong><small>One-time codes</small></span>
+                            </div>
+                            <div class="authenticator-app-code">
+                                <span>PALs</span>
+                                <strong>••• •••</strong>
+                                <small>Refreshes every 30 seconds</small>
+                            </div>
+                        </div>
+                        <ol class="authenticator-steps">
+                            <li>Open Google Authenticator on your phone.</li>
+                            <li>Tap <strong>+</strong>, then choose <strong>Scan a QR code</strong>.</li>
+                            <li>Scan the PALs code below and enter the six-digit code.</li>
+                        </ol>
+                    </div>
+                    <img id="adminMfaQrCode" class="mfa-qr-code" alt="PALs authenticator setup QR code" hidden>
+                    <a id="adminOtpUriLink" hidden>Open in an authenticator app</a>
+                    <p>Or enter this setup key manually:</p>
+                    <code id="adminMfaManualKey"></code>
+                </div>
+                <div id="adminRecovery" hidden>
+                    <p class="email-hint">Save these recovery codes somewhere private. They are shown only once.</p>
+                    <pre id="adminRecoveryCodes"></pre>
+                    <button class="login-submit" id="adminRecoveryContinue" type="button">I saved my codes</button>
+                </div>
+                <button class="login-submit" id="adminCredentialSubmit" type="submit" disabled>Developer log in</button>
+            </div>
+            <p class="login-status" id="adminLoginStatus" role="status" aria-live="polite"></p>
+        </form>
+    </dialog>
+
+    <script src="scripts/login.js?v=20261207-login-recovery-v2" defer></script>
+</body>
+</html>

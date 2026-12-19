@@ -1,0 +1,90 @@
+<dialog class="login-dialog" id="loginDialog" aria-labelledby="loginDialogTitle" aria-describedby="loginDialogDescription">
+    <div class="dialog-header">
+        <div><h2 id="loginDialogTitle">Sign in to PALs</h2><p id="loginDialogDescription">Use your STI College Cubao school account.</p></div>
+        <button class="dialog-close" id="closeLoginDialog" type="button" aria-label="Close login options">&times;</button>
+    </div>
+    <div class="login-choice-list" id="loginChoices">
+        <button class="login-choice login-choice-user" id="userLoginChoice" type="button">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path fill="#f25022" d="M2 2h9.5v9.5H2z"/><path fill="#7fba00" d="M12.5 2H22v9.5h-9.5z"/><path fill="#00a4ef" d="M2 12.5h9.5V22H2z"/><path fill="#ffb900" d="M12.5 12.5H22V22h-9.5z"/></svg>
+            <span>User: Continue with school email</span>
+        </button>
+        <button class="login-choice login-choice-admin" id="adminLoginChoice" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4.5 6v5.5c0 4.7 3.2 7.8 7.5 9.5 4.3-1.7 7.5-4.8 7.5-9.5V6L12 3Z"/><path d="m9 12 2 2 4-4"/></svg>
+            <span>Admin log in</span>
+        </button>
+    </div>
+    <form class="login-form" id="userLoginForm" novalidate hidden>
+        <button class="login-back" type="button">← Login options</button>
+        <label for="userEmail">School email</label>
+        <input class="school-email" id="userEmail" name="email" type="email" autocomplete="username" placeholder="name@cubao.sti.edu.ph" aria-describedby="userEmailHint userEmailError userLoginStatus" required>
+        <div class="email-domain-suggestion" id="userEmailDomainSuggestion" hidden>
+            <button type="button" class="email-domain-suggestion-button" aria-label="Complete email with @cubao.sti.edu.ph">Use <strong>@cubao.sti.edu.ph</strong></button>
+        </div>
+        <p class="email-hint" id="userEmailHint">Use your STI school email or your authorized PALs administrator email.</p>
+        <p class="email-error" id="userEmailError" aria-live="polite"></p>
+        <label class="terms-acceptance"><input id="acceptTerms" name="acceptTerms" type="checkbox" required><span>I agree to the <a href="#termsDialog" id="openTerms" aria-haspopup="dialog" aria-controls="termsDialog">Terms &amp; Service</a>.</span></label>
+        <button class="login-submit" type="submit" disabled><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path fill="#f25022" d="M2 2h9.5v9.5H2z"/><path fill="#7fba00" d="M12.5 2H22v9.5h-9.5z"/><path fill="#00a4ef" d="M2 12.5h9.5V22H2z"/><path fill="#ffb900" d="M12.5 12.5H22V22h-9.5z"/></svg><span>Continue with school email</span></button>
+        <p class="login-status" id="userLoginStatus" role="status" aria-live="polite"></p>
+    </form>
+    <form class="login-form" id="studentPasswordLoginForm" novalidate hidden>
+        <button class="login-back" type="button">← Login options</button>
+        <label for="studentPasswordEmail">School email</label>
+        <input class="school-email" id="studentPasswordEmail" name="email" type="email" autocomplete="username" placeholder="name@cubao.sti.edu.ph" aria-describedby="studentPasswordEmailError studentPasswordError" required>
+        <div class="email-domain-suggestion" id="studentPasswordEmailDomainSuggestion" hidden>
+            <button type="button" class="email-domain-suggestion-button" aria-label="Complete email with @cubao.sti.edu.ph">Use <strong>@cubao.sti.edu.ph</strong></button>
+        </div>
+        <p class="email-error" id="studentPasswordEmailError" aria-live="polite"></p>
+        <label for="studentPassword">Password</label>
+        <input class="school-email" id="studentPassword" name="password" type="password" autocomplete="current-password" required>
+        <a class="forgot-password-link" id="forgotStudentPassword" href="#">Forgot Password</a>
+        <p class="email-error" id="passwordResetRequestStatus" role="status" aria-live="polite"></p>
+        <p class="email-error" id="studentPasswordError" aria-live="polite"></p>
+        <button class="login-submit" id="studentPasswordSubmit" type="submit">Continue to verification</button>
+    </form>
+    <form class="login-form" id="adminLoginForm" novalidate hidden>
+        <button class="login-back" type="button">← Login options</button>
+        <div id="adminEmailStep">
+            <label for="adminEmail">Developer school email</label>
+            <input class="school-email" id="adminEmail" name="email" type="email" autocomplete="username" placeholder="developer@cubao.sti.edu.ph" aria-describedby="adminEmailHint adminEmailError adminLoginStatus" required>
+            <p class="email-hint" id="adminEmailHint">Use an authorized @cubao.sti.edu.ph or @pals.me account.</p>
+            <p class="email-error" id="adminEmailError" aria-live="polite"></p>
+            <button class="login-submit" id="adminEmailContinue" type="submit" disabled>Continue</button>
+        </div>
+        <div id="adminCredentialStep" hidden>
+            <button class="login-back" id="adminChangeEmail" type="button">← Change email</button>
+            <label for="adminPassword" id="adminPasswordLabel">Password</label>
+            <input class="school-email" id="adminPassword" name="password" type="password" autocomplete="current-password" required>
+            <label for="adminMfaCode" id="adminMfaLabel" hidden>Time-based one-time password</label>
+            <input class="school-email" id="adminMfaCode" name="mfaCode" type="text" autocomplete="one-time-code" pattern="[A-Za-z0-9 -]{6,20}" minlength="6" maxlength="20" placeholder="Authenticator or recovery code" aria-describedby="adminMfaHint adminLoginStatus" hidden>
+            <p class="email-hint" id="adminMfaHint" hidden>Enter the current code from your authenticator app.</p>
+            <button class="login-submit" id="adminCredentialSubmit" type="submit" disabled>Developer log in</button>
+        </div>
+        <p class="login-status" id="adminLoginStatus" role="status" aria-live="polite"></p>
+    </form>
+</dialog>
+
+<dialog class="login-dialog" id="passwordResetSentDialog" aria-labelledby="passwordResetSentTitle" aria-describedby="passwordResetSentDescription">
+    <div class="dialog-header">
+        <div>
+            <h2 id="passwordResetSentTitle">Check your email</h2>
+            <p id="passwordResetSentDescription">If an account exists for <strong data-password-reset-email></strong>, a password change link has been sent.</p>
+        </div>
+        <button class="dialog-close" type="button" data-password-reset-close aria-label="Close message">&times;</button>
+    </div>
+    <button class="login-submit" type="button" data-password-reset-close>Done</button>
+</dialog>
+
+<dialog class="login-dialog" id="passwordSetupDialog" aria-labelledby="passwordSetupTitle" aria-describedby="passwordSetupDescription">
+    <div class="dialog-header">
+        <div><h2 id="passwordSetupTitle">Set a password</h2><p id="passwordSetupDescription">Create a password to secure your PALs account. You must set it before continuing.</p></div>
+    </div>
+    <form class="login-form" id="passwordSetupForm" novalidate>
+        <label for="newStudentPassword">New password</label>
+        <input class="school-email" id="newStudentPassword" name="password" type="password" autocomplete="new-password" minlength="8" required>
+        <p class="email-hint">Use at least 8 characters with uppercase, lowercase, a number, and a symbol.</p>
+        <label for="confirmStudentPassword">Confirm password</label>
+        <input class="school-email" id="confirmStudentPassword" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" required>
+        <p class="email-error" id="passwordSetupError" aria-live="polite"></p>
+        <button class="login-submit" type="submit">Set password and continue</button>
+    </form>
+</dialog>

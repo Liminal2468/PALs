@@ -1,0 +1,49 @@
+<dialog class="app-dialog profile-onboarding-dialog" data-profile-onboarding-dialog aria-labelledby="profileOnboardingTitle" aria-describedby="profileOnboardingDescription">
+    <form class="app-form profile-onboarding-form" data-profile-onboarding>
+        <div class="dialog-heading">
+            <div>
+                <p class="page-eyebrow">One-time setup</p>
+                <h2 id="profileOnboardingTitle">Set up your learning profile</h2>
+                <p id="profileOnboardingDescription">A few details help classmates find the right peer-learning match. Complete this before continuing.</p>
+            </div>
+        </div>
+        <div class="profile-onboarding-grid">
+            <label>First name<input name="firstName" maxlength="80" autocomplete="given-name" required></label>
+            <label>Middle initial <span class="field-help">(optional)</span><input name="middleInitial" maxlength="1" autocomplete="additional-name"></label>
+            <label>Last name<input name="lastName" maxlength="80" autocomplete="family-name" required></label>
+            <label>School email
+                <input name="email" type="email" autocomplete="email" readonly aria-describedby="onboardingEmailHelp">
+                <span class="field-help" id="onboardingEmailHelp">Managed by your school sign-in account.</span>
+            </label>
+            <label>School ID
+                <input name="schoolId" readonly aria-describedby="onboardingSchoolIdHelp">
+                <span class="field-help" id="onboardingSchoolIdHelp">Assigned by your school and cannot be changed here.</span>
+            </label>
+            <label>Section<input name="section" maxlength="40" placeholder="e.g. ICT 12-A" required></label>
+            <label>Grade
+                <select name="grade" required>
+                    <option value="">Choose your level</option>
+                    <option value="10">Grade 10</option>
+                    <option value="11">Grade 11</option>
+                    <option value="12">Grade 12</option>
+                    <option value="College">College</option>
+                </select>
+            </label>
+            <label class="profile-onboarding-about">About <span class="field-help">(optional)</span>
+                <textarea name="bio" maxlength="300" rows="3" placeholder="Share a little about your learning goals."></textarea>
+            </label>
+            <fieldset class="profile-subjects profile-onboarding-interests" aria-describedby="profileOnboardingInterestsHelp">
+                <legend>Learning interests</legend>
+                <label><input type="checkbox" name="subjects" value="Programming"> Programming</label>
+                <label><input type="checkbox" name="subjects" value="Mathematics"> Mathematics</label>
+                <label><input type="checkbox" name="subjects" value="Science"> Science</label>
+                <label><input type="checkbox" name="subjects" value="Research"> Research</label>
+                <label><input type="checkbox" name="subjects" value="Self improvement"> Self improvement</label>
+                <span class="field-help" id="profileOnboardingInterestsHelp">Choose at least one subject that interests you.</span>
+            </fieldset>
+        </div>
+        <div class="profile-role-lock" aria-label="Fixed roles">Your PALs roles <strong>Tutor + tutee</strong><span>Both roles are enabled for peer-assisted learning.</span></div>
+        <p class="form-status" data-profile-onboarding-status role="status" aria-live="polite"></p>
+        <button class="btn-primary" type="submit" data-profile-onboarding-submit>Save profile and continue</button>
+    </form>
+</dialog>

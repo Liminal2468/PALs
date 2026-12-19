@@ -1,0 +1,29 @@
+<dialog class="app-dialog user-email-dialog" data-user-email-dialog aria-labelledby="user-email-title">
+    <div class="dialog-heading">
+        <div>
+            <p class="user-modal-kicker">STUDENT MESSAGE</p>
+            <h2 id="user-email-title">Compose email</h2>
+            <p>Sent from noreply@noteriety.top through AWS SES.</p>
+        </div>
+        <button type="button" class="user-modal-close" data-user-email-close aria-label="Close email composer">×</button>
+    </div>
+    <form class="user-email-form" data-user-email-form>
+        <label class="user-role-control">
+            <span>To</span>
+            <input type="email" data-user-email-recipient readonly>
+        </label>
+        <label class="user-role-control">
+            <span>Subject</span>
+            <input name="subject" maxlength="120" required>
+        </label>
+        <label class="user-role-control">
+            <span>Message</span>
+            <textarea name="body" rows="9" maxlength="10000" required></textarea>
+        </label>
+        <p class="form-status" role="status" aria-live="polite" data-user-email-status></p>
+        <div class="user-profile-footer">
+            <button type="button" class="btn-secondary" data-user-email-cancel>Cancel</button>
+            <button type="submit" class="btn-primary" data-user-email-send>Send email</button>
+        </div>
+    </form>
+</dialog>

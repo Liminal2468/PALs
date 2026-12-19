@@ -1,0 +1,74 @@
+<div class="topbar">
+    <div>
+        <div class="topbar-title">Database</div>
+        <div class="topbar-sub">Live connection and schema overview for the PALs datastore</div>
+    </div>
+    <div class="topbar-actions">
+        <button class="btn-ghost" type="button" data-database-refresh>Refresh overview</button>
+    </div>
+</div>
+
+<div class="sub-content telemetry-page" data-database-page>
+    <section class="stats-row" aria-label="Database status summary">
+        <article class="stat">
+            <div class="stat-label">Connection</div>
+            <div class="stat-val"><span class="telemetry-pill" data-database-status>Checking…</span></div>
+            <div class="stat-delta" data-database-detail>Waiting for database query</div>
+        </article>
+        <article class="stat">
+            <div class="stat-label">Engine</div>
+            <div class="stat-val" data-database-engine>—</div>
+            <div class="stat-delta" data-database-version>Server version pending</div>
+        </article>
+        <article class="stat">
+            <div class="stat-label">Base tables</div>
+            <div class="stat-val" data-database-table-count>—</div>
+            <div class="stat-delta">In the active schema; sensitive tables aren’t browsable</div>
+        </article>
+    </section>
+
+    <section class="home-section" aria-labelledby="databaseTablesTitle">
+        <div class="section-header">
+            <div>
+                <h2 class="section-title" id="databaseTablesTitle">Table inventory</h2>
+                <p class="topbar-sub">Record activity is grouped by indexed timestamps in UTC over the last 14 days. Select a sparkline to inspect a table.</p>
+            </div>
+            <span class="topbar-sub" data-database-checked-at>Not checked yet</span>
+        </div>
+        <div class="telemetry-table-wrap">
+            <table class="telemetry-table database-table">
+                <caption class="sr-only">Database table inventory, estimated row counts, and recent activity</caption>
+                <thead><tr><th scope="col">Table</th><th scope="col">Estimated rows</th><th scope="col">Activity · 14 days</th></tr></thead>
+                <tbody data-database-tables>
+                    <tr><td colspan="3">Loading database overview…</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p class="form-status form-status-error" data-database-error role="alert" hidden></p>
+    </section>
+
+    <section class="home-section database-browser" id="database-browser" aria-labelledby="databaseBrowserTitle" data-database-browser hidden>
+        <div class="section-header">
+            <div>
+                <h2 class="section-title" id="databaseBrowserTitle" data-database-selected-table>Table browser</h2>
+                <p class="topbar-sub" data-database-page-summary>Select a table’s activity link to inspect its rows.</p>
+            </div>
+            <div class="database-pagination">
+                <button class="btn-ghost" type="button" data-database-previous disabled>Previous</button>
+                <span class="topbar-sub" data-database-page-number>—</span>
+                <button class="btn-ghost" type="button" data-database-next disabled>Next</button>
+            </div>
+        </div>
+        <div class="telemetry-table-wrap">
+            <table class="telemetry-table database-row-table">
+                <caption class="sr-only">Read-only database table rows</caption>
+                <thead data-database-columns></thead>
+                <tbody data-database-rows>
+                    <tr><td>Select a table to browse.</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <p class="form-status">Read-only browser. Credential/session tables and secret, binary, and JSON fields are excluded; long text fields are capped at 500 characters.</p>
+        <p class="form-status form-status-error" data-database-browser-error role="alert" hidden></p>
+    </section>
+</div>

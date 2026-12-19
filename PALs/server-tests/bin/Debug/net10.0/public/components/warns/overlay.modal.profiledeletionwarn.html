@@ -1,0 +1,46 @@
+<dialog class="app-dialog user-deletion-dialog" data-user-deletion-dialog aria-labelledby="user-deletion-title">
+    <div class="dialog-heading">
+        <div>
+            <p class="user-modal-kicker">ACCOUNT CONTROL</p>
+            <h2 id="user-deletion-title">Delete user</h2>
+            <p data-user-deletion-name></p>
+        </div>
+        <button type="button" class="user-modal-close" data-user-deletion-close aria-label="Close deletion dialog">×</button>
+    </div>
+
+    <section class="user-deletion-step" data-deletion-step="warning">
+        <div class="user-deletion-warning">
+            <strong>Access is removed immediately.</strong>
+            <p>The account can be enabled again for 30 days. After that, its direct profile data and credentials are anonymized; shared learning, chat, and audit history is retained.</p>
+        </div>
+        <div class="user-deletion-actions">
+            <button type="button" class="profile-delete-yes" data-deletion-continue>Yes, continue</button>
+            <button type="button" class="btn-primary" data-deletion-cancel>Cancel</button>
+        </div>
+    </section>
+
+    <form class="user-deletion-step" data-deletion-step="mfa" data-deletion-mfa-form hidden>
+        <p class="user-deletion-instruction">Verify with the Google Authenticator code for the currently signed-in administrator.</p>
+        <label class="user-role-control">
+            <span>Authenticator code</span>
+            <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,8}" minlength="6" maxlength="8" required>
+        </label>
+        <p class="form-status" role="status" aria-live="polite" data-deletion-mfa-status></p>
+        <div class="user-deletion-actions">
+            <button type="submit" class="btn-primary">Verify and continue</button>
+            <button type="button" class="btn-secondary" data-deletion-cancel>Cancel</button>
+        </div>
+    </form>
+
+    <section class="user-deletion-step" data-deletion-step="confirm" hidden>
+        <div class="user-deletion-warning">
+            <strong>Final confirmation</strong>
+            <p data-deletion-countdown>Confirming becomes available in 10 seconds.</p>
+        </div>
+        <div class="user-deletion-actions">
+            <button type="button" class="profile-delete-yes" data-deletion-proceed disabled>Confirm deletion</button>
+            <button type="button" class="btn-secondary" data-deletion-cancel>Cancel</button>
+        </div>
+        <p class="form-status" role="status" aria-live="polite" data-deletion-final-status></p>
+    </section>
+</dialog>

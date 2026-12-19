@@ -1,0 +1,77 @@
+<div class="topbar">
+    <div>
+        <div class="topbar-title">Chat moderation</div>
+        <div class="topbar-sub">Metadata-only activity, moderation violations, and system announcements</div>
+    </div>
+    <div class="topbar-actions">
+        <button class="btn-ghost" type="button" data-chat-refresh>Refresh</button>
+    </div>
+</div>
+
+<div class="sub-content telemetry-page" data-developer-chat>
+    <div class="chat-moderation-tabs" role="tablist" aria-label="Chat moderation views">
+        <button type="button" role="tab" id="chatTabLogs" aria-controls="chatPanelLogs" aria-selected="true" data-chat-tab="logs">Logs</button>
+        <button type="button" role="tab" id="chatTabCalls" aria-controls="chatPanelCalls" aria-selected="false" data-chat-tab="calls">Recent chat API calls</button>
+        <button type="button" role="tab" id="chatTabViolations" aria-controls="chatPanelViolations" aria-selected="false" data-chat-tab="violations">Violations</button>
+        <button type="button" role="tab" id="chatTabAnnouncements" aria-controls="chatPanelAnnouncements" aria-selected="false" data-chat-tab="announcements">System announcements</button>
+    </div>
+
+    <section class="home-section chat-moderation-panel" id="chatPanelLogs" role="tabpanel" aria-labelledby="chatTabLogs" data-chat-panel="logs">
+        <div class="section-header"><div><h2 class="section-title">Message logs</h2><p class="topbar-sub">Message text is intentionally excluded. Retention: 90 days.</p></div></div>
+        <div class="telemetry-table-wrap">
+            <table class="telemetry-table">
+                <caption class="sr-only">Message metadata without message text</caption>
+                <thead><tr><th>Message</th><th>Conversation</th><th>Sender</th><th>Role</th><th>Moderation</th><th>Sent</th></tr></thead>
+                <tbody data-chat-rows="logs"><tr><td colspan="6">Loading logs…</td></tr></tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="home-section chat-moderation-panel" id="chatPanelCalls" role="tabpanel" aria-labelledby="chatTabCalls" data-chat-panel="calls" hidden>
+        <div class="section-header"><div><h2 class="section-title">Recent chat API calls</h2><p class="topbar-sub">GET and POST activity, response status, duration, and rate-limit hits.</p></div></div>
+        <div class="telemetry-table-wrap">
+            <table class="telemetry-table">
+                <caption class="sr-only">Recent chat API requests</caption>
+                <thead><tr><th>Time</th><th>Account</th><th>Method</th><th>Route</th><th>Response</th><th>Rate limited</th><th>Duration</th></tr></thead>
+                <tbody data-chat-rows="calls"><tr><td colspan="7">Loading API calls…</td></tr></tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="home-section chat-moderation-panel" id="chatPanelViolations" role="tabpanel" aria-labelledby="chatTabViolations" data-chat-panel="violations" hidden>
+        <div class="section-header"><div><h2 class="section-title">Moderation violations</h2><p class="topbar-sub">Blocked message events with user, conversation, counterpart, trigger, and time. Text is never included.</p></div></div>
+        <div class="telemetry-table-wrap">
+            <table class="telemetry-table">
+                <caption class="sr-only">Chat moderation violations</caption>
+                <thead><tr><th>User</th><th>Role</th><th>Conversation</th><th>Counterpart</th><th>Trigger</th><th>Time</th></tr></thead>
+                <tbody data-chat-rows="violations"><tr><td colspan="6">Loading violations…</td></tr></tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="home-section chat-moderation-panel" id="chatPanelAnnouncements" role="tabpanel" aria-labelledby="chatTabAnnouncements" data-chat-panel="announcements" hidden>
+        <div class="section-header"><div><h2 class="section-title">System announcements</h2><p class="topbar-sub">Only administrators and developers can publish. Learner roles can read announcements but cannot reply.</p></div></div>
+        <form class="app-form announcement-form" data-announcement-form>
+            <label>Announcement title<input name="title" maxlength="160" required></label>
+            <label>Audience
+                <select name="audienceRole">
+                    <option value="all_learners">All learners</option>
+                    <option value="student">Students</option>
+                    <option value="tutor">Tutors</option>
+                    <option value="tutee">Tutees</option>
+                </select>
+            </label>
+            <label>Message<textarea name="message" rows="4" maxlength="4000" required></textarea></label>
+            <button class="btn-primary" type="submit" data-announcement-submit>Publish announcement</button>
+            <p class="form-status" data-announcement-status role="status" aria-live="polite"></p>
+        </form>
+        <div class="telemetry-table-wrap">
+            <table class="telemetry-table">
+                <caption class="sr-only">Published and archived system announcements</caption>
+                <thead><tr><th>Title</th><th>Audience</th><th>Status</th><th>Author</th><th>Published</th></tr></thead>
+                <tbody data-chat-rows="announcements"><tr><td colspan="5">Loading announcements…</td></tr></tbody>
+            </table>
+        </div>
+    </section>
+    <p class="form-status form-status-error" data-chat-error role="alert" hidden></p>
+</div>

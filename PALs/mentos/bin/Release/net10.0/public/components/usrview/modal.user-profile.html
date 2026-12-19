@@ -1,0 +1,19 @@
+<dialog class="app-dialog message-profile-dialog" data-message-profile-dialog aria-labelledby="messageProfileTitle">
+    <div class="dialog-heading">
+        <div>
+            <p class="user-modal-kicker">PALs PEER PROFILE</p>
+            <h2 id="messageProfileTitle" data-message-profile-name>Loading profile…</h2>
+            <p data-message-profile-role></p>
+        </div>
+        <button class="user-modal-close" type="button" data-message-profile-close aria-label="Close profile">×</button>
+    </div>
+    <dl class="message-profile-facts">
+        <div><dt>Grade / section</dt><dd data-message-profile-grade>—</dd></div>
+        <div><dt>Learning interests</dt><dd data-message-profile-subjects>—</dd></div>
+    </dl>
+    <section class="message-profile-bio" aria-labelledby="messageProfileBioTitle">
+        <h3 id="messageProfileBioTitle">About</h3>
+        <p data-message-profile-bio>No profile description shared.</p>
+    </section>
+    <p class="form-status" data-message-profile-status role="status" aria-live="polite"></p>
+</dialog>

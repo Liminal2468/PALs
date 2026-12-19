@@ -1,0 +1,27 @@
+<dialog class="app-dialog ticket-dialog" data-ticket-dialog aria-labelledby="createTicketTitle">
+    <div class="ticket-dialog-card">
+        <header class="ticket-dialog-header">
+            <div>
+                <p class="page-eyebrow">PALs support</p>
+                <h2 id="createTicketTitle">Start a conversation</h2>
+                <p>Choose who you would like to talk with, or let PALs assign someone at random.</p>
+            </div>
+            <button class="ticket-dialog-close" type="button" data-ticket-close aria-label="Close create ticket dialog">×</button>
+        </header>
+        <form class="ticket-create-form" data-ticket-create-form>
+            <label for="ticketAssignee">Teacher or administrator</label>
+            <select id="ticketAssignee" name="assignedStaffUserId" data-ticket-assignee required>
+                <option value="random" selected>Random available staff</option>
+            </select>
+            <p class="ticket-assignee-note">Random assignment is the default. Your conversation stays private to you and PALs staff.</p>
+            <label for="ticketOpeningMessage">Opening message <span>(report)</span></label>
+            <textarea id="ticketOpeningMessage" name="message" rows="6" maxlength="4000" placeholder="Tell us what happened or what you need help with…" required></textarea>
+            <p class="ticket-assignee-note">Markdown supported · HTML is shown as text.</p>
+            <p class="form-status" data-ticket-create-status role="status" aria-live="polite"></p>
+            <div class="ticket-dialog-actions">
+                <button class="btn-ghost" type="button" data-ticket-close>Cancel</button>
+                <button class="btn-primary" type="submit" data-ticket-create-submit>Create ticket</button>
+            </div>
+        </form>
+    </div>
+</dialog>
