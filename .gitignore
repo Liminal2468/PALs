@@ -10,16 +10,23 @@ node_modules/
 
 # .NET build output
 **/obj/
-mentos/bin/Debug/
-server/bin/
-server/publish/
-mentos/publish/
+PALs/mentos/bin/Debug/
+PALs/mentos/bin/Release/
+PALs/server/bin/
+PALs/server/publish/
+PALs/mentos/publish/
+PALs/server-tests/bin/
+PALs/server-tests/email-smoke/bin/
+PALs/server/public/dist/
 
 # Local database signing keys and developer environment
 .env
 .keys/
-server/config.yaml
-mentos/config.yaml
+PALs/server/config.yaml
+PALs/mentos/config.yaml
+PALs/server/storage/dataprotection/*
+PALs/storage/dataprotection/*
+PALs/mentos/log/
 
 # misc
 ho/
@@ -33,8 +40,6 @@ bindoc/maindoc/flows/*
 !bindoc/maindoc/notes/5.4benchmark.md
 !bindoc/maindoc/notes/curls.md
 !bindoc/maindoc/notes/deploy.md
-server-tests/bin
-server-tests/email-smoke/bin
 bindoc/re-group/*
 bindoc/re-group
 !bindoc/re-group/
