@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+readonly SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+readonly SERVER_DIR="$(dirname -- "$SCRIPT_DIR")"
+
+usage() {
+    cat <<'USAGE'
+Usage:
+  server/src/userctrl list
+  server/src/userctrl read USERID
+
+`list` shows registered student accounts.
+`read` shows account details, retained login sessions, learning sessions, and recorded audit activity.
+Last-seen time and device information are reported as not tracked when unavailable.
+USAGE
+}
+
+fail() {
+    printf 'userctrl: %s\n' "$1" >&2
+    exit 2
+}
+
+case "${1:-}" in
+    list)
+        (($# == 1)) || { usage >&2; exit 2; }
+        exec "$SERVER_DIR/run" --cli userctrl-list
+        ;;
+    read)
+        (($# == 2)) || { usage >&2; exit 2; }
+        [[ "$2" =~ ^[1-9][0-9]*$ ]] || fail "USERID must be a positive integer"
+        exec "$SERVER_DIR/run" --cli userctrl-read "$2"
+        ;;
+    -h|--help)
+        usage
+        ;;
+    *)
+        usage >&2
+        exit 2
+        ;;
+esac

@@ -1,0 +1,52 @@
+<div class="topbar">
+    <div><div class="topbar-title">My profile</div><div class="topbar-sub">Manage how you appear to your PALs community</div></div>
+    <div class="topbar-actions"><button class="btn-primary" type="submit" form="profileForm">Save changes</button></div>
+</div>
+
+<div class="sub-content">
+    <section class="profile-overview panel">
+        <div class="profile-avatar" data-profile-avatar>…</div>
+        <div class="profile-overview-copy"><p class="page-eyebrow" data-profile-role>PALs profile</p><h1 data-profile-display-name>Loading profile…</h1><p data-profile-summary></p><span class="tag blue" data-profile-email></span><p class="field-help">School ID: <span data-profile-school-id>Loading…</span></p></div>
+        <span class="profile-status"><span class="avail-dot"></span>Profile preview</span>
+    </section>
+
+    <div class="profile-layout">
+        <form class="profile-form panel app-form" id="profileForm" data-profile-form>
+            <div class="panel-heading"><div><h2>Profile details</h2><p>Your school email is managed by your sign-in account. Other fields can be updated here.</p></div></div>
+            <div class="profile-form-grid">
+                <label>First name<input name="firstName" maxlength="80" required autocomplete="given-name"></label>
+                <label>Middle initial <span class="field-help">(optional)</span><input name="middleInitial" maxlength="1" autocomplete="additional-name"></label>
+                <label>Last name<input name="lastName" maxlength="80" required autocomplete="family-name"></label>
+                <label>School email<input name="email" type="email" readonly aria-describedby="profileEmailHelp"><span class="field-help" id="profileEmailHelp">Managed by your school sign-in account.</span></label>
+                <label>Grade
+                    <select name="grade" required><option value="">Choose grade</option><option value="10">Grade 10</option><option value="11">Grade 11</option><option value="12">Grade 12</option><option value="College">College</option></select>
+                </label>
+                <label>Section<input name="section" maxlength="40" placeholder="e.g. ICT 12-A" required></label>
+                <label class="profile-bio">About <span class="field-help">(optional)</span><textarea name="bio" maxlength="300" rows="4" placeholder="Share your learning goals and interests."></textarea><span class="field-help">Keep it focused on learning. Do not include private contact details.</span></label>
+            </div>
+            <div class="profile-preference-grid">
+                <section class="profile-roles" aria-label="Fixed PALs roles"><div><strong>Tutor + tutee</strong><p class="field-help">Both roles are fixed for peer-assisted learning.</p></div></section>
+                <fieldset class="profile-subjects">
+                    <legend>Subjects I'm interested in</legend>
+                    <label><input type="checkbox" name="subjects" value="Programming"> Programming</label>
+                    <label><input type="checkbox" name="subjects" value="Mathematics"> Mathematics</label>
+                    <label><input type="checkbox" name="subjects" value="Science"> Science</label>
+                    <label><input type="checkbox" name="subjects" value="Research"> Research</label>
+                    <label><input type="checkbox" name="subjects" value="Self improvement"> Self improvement</label>
+                </fieldset>
+            </div>
+            <div class="form-actions"><p class="form-status" data-profile-status role="status" aria-live="polite"></p><button class="btn-primary" type="submit">Save profile</button></div>
+        </form>
+
+        <aside class="profile-sidebar">
+            <section class="panel">
+                <h2>Profile visibility</h2>
+                <p class="topbar-sub">Only share information that helps other students learn with you. Your school email is not editable here.</p>
+            </section>
+            <section class="panel">
+                <h2>Learning interests</h2>
+                <div class="profile-interest-list" data-profile-interest-list>Loading interests…</div>
+            </section>
+        </aside>
+    </div>
+</div>

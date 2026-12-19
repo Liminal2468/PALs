@@ -1,0 +1,62 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+node_modules/
+
+# .NET build output
+**/obj/
+PALs/mentos/bin/Debug/
+PALs/mentos/bin/Release/
+PALs/server/bin/
+PALs/server/publish
+PALs/mentos/publish
+PALs/server-tests/bin/
+PALs/server-tests/email-smoke/bin/
+PALs/server/public/dist/
+
+# Local database signing keys and developer environment
+.env
+.keys/
+PALs/server/config.yaml
+PALs/mentos/config.yaml
+PALs/server/storage/dataprotection/*
+PALs/storage/dataprotection/*
+PALs/mentos/log/
+
+# misc
+ho/
+bindoc/testdoc
+storage/dataprotection/*
+bindoc/build/*
+bindoc/schema/*
+bindoc/pdf/*
+bindoc/maindoc/notes/*
+bindoc/maindoc/flows/*
+!bindoc/maindoc/notes/5.4benchmark.md
+!bindoc/maindoc/notes/curls.md
+!bindoc/maindoc/notes/deploy.md
+bindoc/re-group/*
+bindoc/re-group
+!bindoc/re-group/
+!bindoc/re-group/g2/
+!bindoc/re-group/g2/**
+.vscode
+app
+# !app/pals/
+# app/pals/*
+# !app/pals/android/
+# !app/pals/android/**
+# !app/pals/lib/
+# !app/pals/lib/**
+# !app/pals/test/
+# !app/pals/test/**
+# !app/pals/pubspec.yaml
+# !app/pals/pubspec.lock
+# !app/pals/analysis_options.yaml
+# !app/pals/README.md
+# !app/pals/.metadata

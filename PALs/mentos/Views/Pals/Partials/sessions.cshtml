@@ -1,0 +1,89 @@
+<div class="topbar">
+    <div>
+        <div class="topbar-title">My learning sessions</div>
+        <div class="topbar-sub">Keep track of session requests and your study schedule. All times are shown in Philippine Time (PHT).</div>
+    </div>
+    <div class="topbar-actions"><button class="btn-primary" type="button" data-navigate="tutors">Find a tutor</button></div>
+</div>
+
+<div class="sub-content">
+    <section class="session-intro panel">
+        <div>
+            <p class="page-eyebrow">Plan your learning</p>
+            <h1>Sessions and requests</h1>
+            <p class="page-description">Review scheduled requests, confirm sessions sent to you, and keep track of completed sessions.</p>
+        </div>
+        <div class="session-demo-label"><span class="avail-dot"></span>Account schedule</div>
+    </section>
+
+    <section class="stats-row session-stats" aria-label="Session summary">
+        <article class="stat"><div class="stat-label">Pending requests</div><div class="stat-val" data-session-stat="requested">0</div><div class="stat-delta">Waiting for a response</div></article>
+        <article class="stat"><div class="stat-label">Upcoming sessions</div><div class="stat-val" data-session-stat="upcoming">0</div><div class="stat-delta">Confirmed study plans</div></article>
+        <article class="stat"><div class="stat-label">Completed</div><div class="stat-val" data-session-stat="completed">0</div><div class="stat-delta">Completed sessions</div></article>
+        <article class="stat"><div class="stat-label">Cancelled</div><div class="stat-val" data-session-stat="cancelled">0</div><div class="stat-delta">Cancelled or declined</div></article>
+    </section>
+
+    <section class="session-calendar panel" data-session-calendar aria-labelledby="sessionCalendarTitle">
+        <div class="session-calendar-header">
+            <div>
+                <h2 class="section-title" id="sessionCalendarTitle">Session calendar</h2>
+                <p class="session-calendar-caption" data-calendar-selection role="status" aria-live="polite">Select a date to filter your schedule.</p>
+            </div>
+            <div class="session-calendar-controls">
+                <button class="session-calendar-nav" type="button" data-calendar-prev aria-label="Previous month">‹</button>
+                <h3 data-calendar-month aria-live="polite"></h3>
+                <button class="session-calendar-nav" type="button" data-calendar-next aria-label="Next month">›</button>
+                <button class="session-calendar-today" type="button" data-calendar-today>Today</button>
+            </div>
+        </div>
+        <div class="session-calendar-weekdays" aria-hidden="true">
+            <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+        </div>
+        <div class="session-calendar-days" data-calendar-days role="group" aria-label="Days in the month"></div>
+        <div class="session-calendar-footer">
+            <span class="session-calendar-legend"><span aria-hidden="true"></span>Scheduled sessions</span>
+            <button class="text-button" type="button" data-calendar-clear disabled>Show all dates</button>
+        </div>
+    </section>
+
+    <section class="sessions-panel panel" aria-labelledby="sessionsListTitle">
+        <div class="section-header sessions-heading">
+            <div><h2 class="section-title" id="sessionsListTitle">Your schedule</h2><p class="topbar-sub">Right-click an eligible session (or press Shift+F10) to edit its start time.</p></div>
+            <label class="session-filter-label">Show
+                <select data-session-filter aria-label="Filter sessions">
+                    <option value="all">All sessions</option>
+                    <option value="requested">Pending requests</option>
+                    <option value="upcoming">Upcoming</option>
+                    <option value="completed">Completed</option>
+                    <option value="cancelled">Cancelled</option>
+                </select>
+            </label>
+        </div>
+        <p class="form-status form-status-error" data-session-status-message role="alert" hidden></p>
+        <div class="session-list" data-session-list aria-live="polite">
+            <p class="empty-state" data-session-empty>Loading your sessions…</p>
+        </div>
+    </section>
+</div>
+
+<div class="session-context-menu" data-session-context-menu hidden role="menu" aria-label="Session actions">
+    <button type="button" role="menuitem" data-session-reschedule-open>Edit schedule</button>
+</div>
+
+<dialog class="app-dialog session-reschedule-dialog" data-session-reschedule-dialog aria-labelledby="sessionRescheduleTitle">
+    <div class="dialog-heading">
+        <div>
+            <h2 id="sessionRescheduleTitle">Edit session schedule</h2>
+            <p data-session-reschedule-policy></p>
+        </div>
+        <button class="btn-ghost" type="button" data-session-reschedule-close>Close</button>
+    </div>
+    <form class="app-form" data-session-reschedule-form>
+        <label>New start time (PHT)<input name="scheduledStart" type="datetime-local" required></label>
+        <p class="form-status" data-session-reschedule-status role="status" aria-live="polite"></p>
+        <div class="form-actions">
+            <button class="btn-ghost" type="button" data-session-reschedule-cancel>Cancel</button>
+            <button class="btn-primary" type="submit" data-session-reschedule-submit>Save schedule</button>
+        </div>
+    </form>
+</dialog>

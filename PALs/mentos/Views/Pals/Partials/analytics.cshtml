@@ -1,0 +1,68 @@
+<div class="topbar">
+    <div>
+        <div class="topbar-title">Learning analytics</div>
+        <div class="topbar-sub">A snapshot of your peer-learning activity</div>
+    </div>
+    <div class="topbar-actions"><button class="btn-ghost" type="button" data-navigate="sessions">View sessions</button></div>
+</div>
+
+<div class="sub-content analytics-content">
+    <section class="analytics-intro panel" aria-labelledby="analyticsTitle">
+        <div>
+            <p class="page-eyebrow">Your progress</p>
+            <h1 id="analyticsTitle">Your learning snapshot</h1>
+            <p class="page-description">See the status of your sessions and the subjects you are exploring. Counts update when session activity changes.</p>
+        </div>
+        <span class="analytics-updated" data-analytics-updated>Live session data</span>
+    </section>
+
+    <section class="stats-row analytics-stats" aria-label="Session activity summary">
+        <article class="stat"><div class="stat-label">Sessions tracked</div><div class="stat-val" data-analytics-stat="total">—</div><div class="stat-delta">Your saved session records</div></article>
+        <article class="stat"><div class="stat-label">Upcoming</div><div class="stat-val" data-analytics-stat="upcoming">—</div><div class="stat-delta">Confirmed and scheduled</div></article>
+        <article class="stat"><div class="stat-label">Completed</div><div class="stat-val" data-analytics-stat="completed">—</div><div class="stat-delta">Sessions marked complete</div></article>
+        <article class="stat"><div class="stat-label">Pending requests</div><div class="stat-val" data-analytics-stat="requested">—</div><div class="stat-delta">Waiting for a response</div></article>
+    </section>
+
+    <div class="analytics-grid">
+        <section class="panel analytics-panel" aria-labelledby="statusTitle">
+            <div class="panel-heading"><div><h2 id="statusTitle">Session status</h2><p>How your scheduled and completed sessions are progressing.</p></div></div>
+            <div class="analytics-breakdown" data-analytics-status>
+                <div class="analytics-breakdown-row" data-analytics-row="upcoming"><div class="analytics-row-label"><span>Upcoming</span><strong data-analytics-count>0</strong></div><div class="analytics-track"><span class="analytics-fill upcoming-fill" data-analytics-bar></span></div></div>
+                <div class="analytics-breakdown-row" data-analytics-row="requested"><div class="analytics-row-label"><span>Pending requests</span><strong data-analytics-count>0</strong></div><div class="analytics-track"><span class="analytics-fill requested-fill" data-analytics-bar></span></div></div>
+                <div class="analytics-breakdown-row" data-analytics-row="completed"><div class="analytics-row-label"><span>Completed</span><strong data-analytics-count>0</strong></div><div class="analytics-track"><span class="analytics-fill completed-fill" data-analytics-bar></span></div></div>
+                <div class="analytics-breakdown-row" data-analytics-row="cancelled"><div class="analytics-row-label"><span>Cancelled</span><strong data-analytics-count>0</strong></div><div class="analytics-track"><span class="analytics-fill cancelled-fill" data-analytics-bar></span></div></div>
+                <div class="analytics-breakdown-row" data-analytics-row="no_show"><div class="analytics-row-label"><span>No-show</span><strong data-analytics-count>0</strong></div><div class="analytics-track"><span class="analytics-fill no-show-fill" data-analytics-bar></span></div></div>
+                <div class="analytics-breakdown-row" data-analytics-row="past"><div class="analytics-row-label"><span>Past scheduled</span><strong data-analytics-count>0</strong></div><div class="analytics-track"><span class="analytics-fill past-fill" data-analytics-bar></span></div></div>
+            </div>
+        </section>
+
+        <section class="panel analytics-panel" aria-labelledby="subjectsTitle">
+            <div class="panel-heading"><div><h2 id="subjectsTitle">Subjects in your sessions</h2><p>Based on your saved PALs session records.</p></div></div>
+            <div class="analytics-subjects" data-analytics-subjects aria-live="polite"></div>
+            <p class="empty-state analytics-empty" data-analytics-empty hidden>No session subjects to show yet. Request a session to start building your snapshot.</p>
+        </section>
+    </div>
+
+    <p class="form-status form-status-error analytics-error" data-analytics-error role="alert" hidden></p>
+
+    <section class="home-section panel analytics-activity" aria-labelledby="analyticsPrivacyTitle">
+        <div class="section-header">
+            <div>
+                <p class="page-eyebrow">Your choice</p>
+                <h2 class="section-title" id="analyticsPrivacyTitle">Optional usage analytics</h2>
+                <p class="page-description">Optional analytics records page views to help evaluate PALs. It is not required to use the platform. Your activity summary is visible only to you.</p>
+            </div>
+            <button class="btn-primary" type="button" data-analytics-consent-button disabled>Checking consent…</button>
+        </div>
+        <p class="form-status" data-analytics-consent-status role="status" aria-live="polite"></p>
+
+        <section class="stats-row analytics-consent-stats" aria-label="Your analytics summary">
+            <article class="stat"><div class="stat-label">Tracked features</div><div class="stat-val" data-analytics-feature-count>—</div></article>
+            <article class="stat"><div class="stat-label">Recorded events</div><div class="stat-val" data-analytics-event-count>—</div></article>
+            <article class="stat"><div class="stat-label">Time recorded</div><div class="stat-val" data-analytics-duration>—</div></article>
+        </section>
+        <div class="analytics-activity-summary" data-analytics-summary>
+            <p class="empty-state">Loading analytics…</p>
+        </div>
+    </section>
+</div>
