@@ -767,6 +767,11 @@ document.addEventListener('DOMContentLoaded', () => {
     document.addEventListener('click', event => {
         const nav = event.target.closest('[data-navigate], .nav-item[data-page]');
         if (nav) {
+            if (nav.getAttribute('aria-disabled') === 'true') {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+                return;
+            }
             if (nav.closest('.sidebar') && window.matchMedia('(max-width: 768px)').matches) {
                 shell?.classList.add('collapsed');
             }

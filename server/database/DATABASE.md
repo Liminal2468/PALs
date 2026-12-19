@@ -205,9 +205,23 @@ after schema v20. The table stores the administrator/developer PALs account
 that authored the message, its content, the scheduled maintenance instant, the
 notice expiry, and its publication instant. Timestamps are UTC `DATETIME(3)`
 values; the Mentos admin UI accepts and displays PHT. Notices publish when the
-administrator submits them and are omitted from learner reads after expiry.
+administrator submits them, move from pre-maintenance to maintenance at the
+scheduled start, and remain available in a post-maintenance completion state
+for 30 minutes after the scheduled end.
 
 Back up the selected database and apply v21 with a migration administrator
 before deploying server code that uses this table. The `dbpals` application
 account needs only its existing CRUD grants and must not receive schema
 management privileges.
+
+## User-hidden chat messages
+
+Per-user message hiding and the administrator User archives view require
+[`schema_v22_chat_message_user_archives.sql`](schema/schema_v22_chat_message_user_archives.sql)
+after schema v21. The migration stores only the message, user, and archive
+timestamp; message text remains in the original conversation record. A message
+hidden by one participant remains visible to other participants and is
+available to administrators in the Mentos Chat → User archives tab. Apply the
+migration with a database administrator before deploying the server changes,
+and include `chat_message_user_archives` in `DB_ALLOWED_TABLES` if it is needed
+in the database browser.

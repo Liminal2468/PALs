@@ -82,6 +82,41 @@
 
     const fenceMarker = line => line.match(/^ {0,3}(`{3,}|~{3,})/);
     const isRule = line => /^ {0,3}(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$/.test(line);
+    const splitTableCells = line => {
+        const source = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+        const cells = [];
+        let value = '';
+        for (let index = 0; index < source.length; index++) {
+            const character = source[index];
+            if (character === '\\' && source[index + 1] === '|') {
+                value += '|';
+                index++;
+                continue;
+            }
+            if (character === '|') {
+                cells.push(value.trim());
+                value = '';
+                continue;
+            }
+            value += character;
+        }
+        cells.push(value.trim());
+        return cells;
+    };
+    const tableAlignment = value => {
+        if (!/^:?-{3,}:?$/.test(value)) return null;
+        return value.startsWith(':') && value.endsWith(':')
+            ? 'center'
+            : value.endsWith(':') ? 'right' : 'left';
+    };
+    const isTableStart = (lines, index) => {
+        if (!lines[index]?.includes('|') || !lines[index + 1]?.includes('|')) return false;
+        const headers = splitTableCells(lines[index]);
+        const alignments = splitTableCells(lines[index + 1]);
+        return headers.length > 1
+            && headers.length === alignments.length
+            && alignments.every(value => tableAlignment(value) !== null);
+    };
 
     const isBlockStart = line =>
         /^ {0,3}#{1,6}\s+/.test(line)
@@ -114,6 +149,20 @@
                     code.push(lines[index++]);
                 if (index < lines.length) index++;
                 blocks.push({ type: 'codeBlock', value: code.join('\n') });
+                continue;
+            }
+
+            if (isTableStart(lines, index)) {
+                const headers = splitTableCells(lines[index]);
+                const alignments = splitTableCells(lines[index + 1]).map(tableAlignment);
+                const rows = [];
+                index += 2;
+                while (index < lines.length && lines[index].trim() && lines[index].includes('|')) {
+                    const cells = splitTableCells(lines[index]);
+                    rows.push(headers.map((_, cellIndex) => cells[cellIndex] || ''));
+                    index++;
+                }
+                blocks.push({ type: 'table', headers, alignments, rows });
                 continue;
             }
 
@@ -156,7 +205,10 @@
 
             const paragraph = [line];
             index++;
-            while (index < lines.length && lines[index].trim() && !isBlockStart(lines[index]))
+            while (index < lines.length
+                && lines[index].trim()
+                && !isBlockStart(lines[index])
+                && !isTableStart(lines, index))
                 paragraph.push(lines[index++]);
             blocks.push({ type: 'paragraph', children: parseInline(paragraph.join('\n')) });
         }
@@ -213,6 +265,37 @@
                     list.append(entry);
                 }
                 parent.append(list);
+                continue;
+            }
+            if (block.type === 'table') {
+                const wrapper = document.createElement('div');
+                wrapper.className = 'chat-markdown-table-wrap';
+                const table = document.createElement('table');
+                table.className = 'chat-markdown-table';
+                const head = document.createElement('thead');
+                const headerRow = document.createElement('tr');
+                block.headers.forEach((value, index) => {
+                    const cell = document.createElement('th');
+                    cell.scope = 'col';
+                    cell.dataset.align = block.alignments[index];
+                    renderInline(cell, parseInline(value));
+                    headerRow.append(cell);
+                });
+                head.append(headerRow);
+                const body = document.createElement('tbody');
+                for (const row of block.rows) {
+                    const tableRow = document.createElement('tr');
+                    row.forEach((value, index) => {
+                        const cell = document.createElement('td');
+                        cell.dataset.align = block.alignments[index];
+                        renderInline(cell, parseInline(value));
+                        tableRow.append(cell);
+                    });
+                    body.append(tableRow);
+                }
+                table.append(head, body);
+                wrapper.append(table);
+                parent.append(wrapper);
                 continue;
             }
             if (block.type === 'quote') {

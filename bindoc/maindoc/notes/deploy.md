@@ -152,6 +152,26 @@ incidental step in an application release.
 
 ## Recent deployment examples
 
+On 2026-12-18, deployed per-user chat message hiding, administrator User
+archives, read-only peer profiles, and the resource-upload middleware fix.
+Schema v22 was tested on an isolated restore and applied to
+`palsys_live_20261204T152444Z` after verifying
+`/var/backups/palsys/pre-schema-v22-20261218T0929Z.sql.gz` (mode 600,
+302,167 bytes, gzip integrity passed). DBSERV release
+`/opt/server/releases/20261218T0932Z-chat-archives` and Mentos release
+`/opt/pals/mentos/releases/20261218T013959Z` are active. Local, public, and
+private inter-host health checks passed. Learner assets match the publish;
+protected admin assets match the active Mentos release.
+
+On 2026-12-15, deployed the three-stage maintenance lifecycle. DBSERV release
+`/opt/server/releases/20261215T143831Z-maintenance-lifecycle` and Mentos release
+`/opt/pals/mentos/releases/20261215T150945Z` are active. The admin now has a
+dedicated Maintenance tab, the learner popup reflects pre/maintenance/post
+state, and chat-only controls are disabled during the scheduled maintenance
+window. Both services, local/public health, private Mentos-to-DBSERV
+connectivity, application assembly hashes, and cache-busted frontend assets
+passed. No database schema or user data changed.
+
 On 2026-12-15, deployed administrator-scheduled maintenance notices and a
 tutor-authored chat message on tutor-initiated learner-request claims. DBSERV
 release `/opt/server/releases/20261215T004153Z-maintenance-tutor` and Mentos

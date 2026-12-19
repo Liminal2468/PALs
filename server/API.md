@@ -109,7 +109,10 @@ Dummy accounts created with `./src/dummy` use
 `dummy.<six digits>@cubao.sti.edu.ph` and expire 30 days after creation. A
 valid, active account receives an immediate authenticated response with
 `dummy: true`; invalid and expired dummy addresses do not enter the
-email-verification flow. Dummy sessions expire no later than their account
+email-verification flow. The `DUMMY_ACCOUNT` configuration value in
+`server/config.yaml` defaults to `true`; it gates dummy sign-in and dummy
+account creation through `./src/dummy`. Listing and removing existing dummy
+accounts remains available. Dummy sessions expire no later than their account
 expiry and are recorded as `dummy_sign_in` account audits.
 
 Password reset requests always receive the same confirmation response to
@@ -182,8 +185,10 @@ or shared secrets in YAML, source control, or logs.
 | GET | /api/v1/chat/students?query=... | Searches active student names for tutor accounts |
 | POST | /api/v1/chat/direct-conversations | Starts or reuses a tutor-to-student direct conversation |
 | GET | /api/v1/chat/conversations/{id}/messages | Reads paginated messages with sender-role tags, reaction counts, and reactor names for a conversation member |
+| DELETE | /api/v1/chat/messages/{messageId} | Hides a message only from the authenticated user's view; administrators retain it in User archives |
+| GET | /api/v1/users/{id}/profile | Returns a safe, read-only peer profile (display name, learning role, grade/section, bio, and subjects) |
 | GET | /api/v1/chat/announcements | Lists published system announcements visible to the current learner role |
-| GET | /api/v1/maintenance/notices | Lists up to five published maintenance notices that have not expired; requires an authenticated learner session and is not cacheable |
+| GET | /api/v1/maintenance/notices | Lists up to five published notices in pre-maintenance, maintenance, or post-maintenance state; post-maintenance remains available for 30 minutes; requires an authenticated learner session and is not cacheable |
 | POST | /api/v1/chat/conversations/{id}/messages | Persists and returns a message; requires a client UUID, blocks configured explicit language with 422, is idempotent per sender, and queues up to 50 pending writes per account at no more than 5 sends/second |
 | POST | /api/v1/chat/messages/{messageId}/reaction | Toggles one allowlisted reaction for a visible message in a conversation the current user can access |
 | POST | /api/v1/reports | Submits a report about another user from a profile or conversation; caps each reporter at 5 reports per 10 minutes and stores a message reference without copying its text |
@@ -208,7 +213,7 @@ DATETIME(3) values and requires the end not to precede the start.
 |---|---|---|
 | GET | /api/v1/resources | Lists approved public resources and all resources owned by the current user |
 | POST | /api/v1/resources | Creates a link resource in pending moderation state; visibility `public` maps to the schema's `community` value |
-| POST | /api/v1/resources/upload | Uploads a validated PDF, DOCX, TXT, PNG, JPG, GIF, or WEBP file up to 50 MB; stores it outside the public web root |
+| POST | /api/v1/resources/upload | Accepts `multipart/form-data` only for validated PDF, DOCX, TXT, PNG, JPG, GIF, or WEBP files up to 50 MB; JSON bodies are rejected and files are stored outside the public web root |
 | PATCH | /api/v1/resources/{id} | Updates an owned resource, returns it to pending moderation, and records an audit |
 | PATCH | /api/v1/resources/{id}/status | Sets an owned resource lifecycle to `active` or `archived`, independently of moderation status |
 | DELETE | /api/v1/resources/{id} | Requires `{"confirmationName":"exact resource title"}`; removes an owned resource and its stored file |
@@ -294,8 +299,10 @@ X-Pals-Host-Key; user-scoped routes also require X-Pals-Session.
 | GET | /internal/v1/chat/students | Searches active student names for tutor accounts |
 | POST | /internal/v1/chat/direct-conversations | Starts or reuses a tutor-to-student direct conversation |
 | GET | /internal/v1/chat/conversations/{id}/messages | Reads up to 100 newest visible messages for a conversation member; optional `beforeMessageId` cursor |
+| DELETE | /internal/v1/chat/messages/{messageId} | Hides a visible message only from the authenticated user's view |
+| GET | /internal/v1/users/{id}/profile | Returns safe profile details for an active non-privileged peer |
 | GET | /internal/v1/chat/announcements | Lists published announcements visible to the learner's role |
-| GET | /internal/v1/maintenance/notices | Lists up to five published maintenance notices that have not expired for the authenticated learner |
+| GET | /internal/v1/maintenance/notices | Lists up to five published notices in pre-maintenance, maintenance, or post-maintenance state for the authenticated learner; completed notices remain available for 30 minutes |
 | POST | /internal/v1/chat/conversations/{id}/messages | Persists a moderated message for a conversation member; requires a client UUID, limits text to 2,000 characters, and queues up to 50 pending writes per account at no more than 5 sends/second |
 | POST | /internal/v1/chat/messages/{messageId}/reaction | Toggles an allowlisted reaction after checking active conversation membership |
 | POST | /internal/v1/reports | Validates and stores a profile- or conversation-linked user report for the authenticated account |
@@ -379,6 +386,7 @@ The DBSERV developer interface has a separate Identity-cookie flow:
 | GET | /dev/chat/moderation/logs | Lists message metadata without message text |
 | GET | /dev/chat/moderation/calls | Lists recent chat GET/POST metadata and rate-limit results |
 | GET | /dev/chat/moderation/violations | Lists user, conversation, counterpart, trigger, and time for blocked messages; excludes text |
+| GET | /dev/chat/moderation/archives | Lists per-user hidden chat messages with hiding user, sender, conversation, subject, send time, and archive time for administrator review |
 | GET/POST | /dev/chat/announcements | Lists announcements and publishes read-only learner-channel announcements |
 | GET | /dev/chat/maintenance | Lists up to 100 maintenance notices, including expired notices |
 | GET | /dev/chat/maintenance/{id} | Reads a maintenance notice by ID |
@@ -423,6 +431,7 @@ Active schema files are under database/schema/:
 | schema_v19_feedback_downvotes.sql | Adds persistent up/down vote types; existing votes remain up-votes |
 | schema_v20_session_request_notifications.sql | Adds claimed/archived/deleted request states, pair-scoped decline cooldowns, keep-open preference, and recipient-scoped notification events |
 | schema_v21_maintenance_notices.sql | Adds administrator-authored maintenance notices with UTC maintenance and expiry times |
+| schema_v22_chat_message_user_archives.sql | Adds per-user hidden-message records for administrator review |
 
 These scripts are not applied automatically. The runtime dbpals account should
 retain application CRUD privileges; use a separate migration administrator to
@@ -466,35 +475,4 @@ dotnet run --project Palsys.Server.csproj -- --seed-developer admin@pals.me admi
 Passwords are entered interactively and stored as Identity hashes. They must
 not be placed in SQL, YAML, .env, source code, or an archive.
 
-## ISO/IEC 25010:2023 quality review — Mentos
 
-This is an internal engineering assessment of the current Mentos HOST and
-frontend. It is not an ISO certification or an independent conformance audit.
-ISO/IEC 25010:2023 defines a product-quality model with nine characteristics
-and related subcharacteristics for specifying and evaluating software quality.
-Reference: https://www.iso.org/standard/78176.html
-
-The numerical scores below are the prior internal baseline from 2026-11-18.
-This update refreshes the implementation evidence but does not re-score the
-product. Scores are qualitative estimates, not production measurements; no
-benchmark or database-backed end-to-end test is recorded.
-
-| Characteristic | Score | Evidence and remaining gap |
-|---|---:|---|
-| Functional suitability | 5.0 | Live account, learning-request, ranked matching, scheduled connection, session, feedback, and consent-aware analytics flows exist; OAuth/signup, some resource controls, and database-backed end-to-end verification remain |
-| Performance efficiency | 4.5 | Async HTTP/database code and client timeout exist; no load, latency, capacity, or query-performance results are recorded |
-| Compatibility | 6.0 | HOST/DBSERV separation, HTTP/JSON routes, YAML configuration, and Linux publishing are established; cross-platform and proxy matrices are incomplete |
-| Interaction capability | 5.0 | Populated views use live account data and provide forms, status feedback, and some ARIA support; browser accessibility testing and unfinished page areas remain |
-| Reliability | 4.5 | Health routes, service supervision, persistent sessions, transactional connection/session changes, and sanitized DBSERV failures exist; production schema rollout, recovery, failover, and soak testing remain |
-| Security | 5.0 | HttpOnly sessions, shared-key trust, Identity password hashing, role checks, ownership checks, and secret exclusions exist; student password sign-in is optional and email verification remains available, while no formal security audit is complete |
-| Maintainability | 6.5 | Separated HOST/DBSERV projects, schema versions, documentation, YAML configuration, and ten passing server tests exist; database-backed integration coverage and some legacy frontend code remain |
-| Flexibility | 6.0 | Relocatable publishing, environment/YAML configuration, and a façade allow changes; weighted, ZPD-gap, and no-algorithm subject matching are selectable, but selection is process-local and provider integration is not implemented |
-| Safety | 3.5 | Consent-gated analytics, ownership checks, support tickets, and moderation fields exist; education privacy review, content-safety workflow, incident response, and policy validation are incomplete |
-| Overall average | 5.1 | Prototype/integration stage; not ready to claim production education-platform quality |
-
-The largest remaining quality risks are production schema rollout and
-database-backed end-to-end verification, formal performance/security/privacy
-evidence, the limited student authentication model, unfinished administrative
-and resource-management UI, and residual legacy frontend paths. Matching and
-the populated PALs pages are implemented; their production behavior still
-depends on the deployed database schema and configuration.

@@ -70,7 +70,19 @@ public sealed class IsolationMiddleware
 
             var hasBody = context.Request.ContentLength is > 0
                 || context.Request.Headers.ContainsKey("Transfer-Encoding");
-            if (hasBody && !IsJsonRequest(context.Request))
+            var resourceUpload = HttpMethods.IsPost(context.Request.Method)
+                && context.Request.Path.Equals("/api/v1/resources/upload", StringComparison.OrdinalIgnoreCase);
+            if (hasBody && resourceUpload && !IsMultipartFormRequest(context.Request))
+            {
+                context.Response.StatusCode = StatusCodes.Status415UnsupportedMediaType;
+                await context.Response.WriteAsJsonAsync(new
+                {
+                    error = new { code = "multipart_required", message = "This upload endpoint requires multipart/form-data." },
+                });
+                return;
+            }
+
+            if (hasBody && !resourceUpload && !IsJsonRequest(context.Request))
             {
                 context.Response.StatusCode = StatusCodes.Status415UnsupportedMediaType;
                 await context.Response.WriteAsJsonAsync(new
@@ -111,6 +123,10 @@ public sealed class IsolationMiddleware
         return string.Equals(value, "application/json", StringComparison.OrdinalIgnoreCase)
             || value?.EndsWith("+json", StringComparison.OrdinalIgnoreCase) == true;
     }
+
+    private static bool IsMultipartFormRequest(HttpRequest request) =>
+        MediaTypeHeaderValue.TryParse(request.ContentType, out var mediaType)
+        && string.Equals(mediaType.MediaType, "multipart/form-data", StringComparison.OrdinalIgnoreCase);
 
     private static bool HasSameOrigin(HttpContext context)
     {

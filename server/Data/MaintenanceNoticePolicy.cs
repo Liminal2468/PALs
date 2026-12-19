@@ -20,6 +20,8 @@ public static class MaintenanceNoticePolicy
             return "maintenance_time_must_be_future";
         if (expiresAt is null || expiresAt.Value <= now)
             return "maintenance_expiry_must_be_future";
+        if (expiresAt.Value <= maintenanceAt.Value)
+            return "maintenance_expiry_must_follow_start";
 
         return null;
     }

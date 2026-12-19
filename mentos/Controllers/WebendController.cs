@@ -277,6 +277,15 @@ public abstract class WebendController : ControllerBase
             cancellationToken);
     }
 
+    [HttpGet("users/{id:long}/profile")]
+    [EnableRateLimiting("chat-read")]
+    public Task<IActionResult> ChatUserProfile(long id, CancellationToken cancellationToken) =>
+        ProxyForSession(HttpMethod.Get, $"/internal/v1/users/{id}/profile", null, cancellationToken);
+
+    [HttpDelete("chat/messages/{messageId:long}")]
+    public Task<IActionResult> HideChatMessage(long messageId, CancellationToken cancellationToken) =>
+        ProxyForSession(HttpMethod.Delete, $"/internal/v1/chat/messages/{messageId}", null, cancellationToken);
+
     [HttpGet("chat/conversations/{id:long}/typing")]
     [EnableRateLimiting("chat-read")]
     public Task<IActionResult> ChatTyping(long id, CancellationToken cancellationToken) =>

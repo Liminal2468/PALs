@@ -29,7 +29,16 @@ public static class ServerCli
         }
 
         if (args.Length > 0 && args[0] == "dummy")
+        {
+            var dummyAccountEnabled = services.GetRequiredService<IConfiguration>()
+                .GetValue("DUMMY_ACCOUNT", true);
+            if (!dummyAccountEnabled && args.Length > 1 && args[1] == "create")
+            {
+                Console.Error.WriteLine("Dummy-account creation is disabled by DUMMY_ACCOUNT.");
+                return 2;
+            }
             return await RunDummyAsync(args[1..], services.GetRequiredService<PalsDataStore>(), cancellationToken);
+        }
 
         if (args.Length > 0 && args[0] == "assign")
             return await RunAssignAsync(args[1..], services.GetRequiredService<IConfiguration>(), cancellationToken);

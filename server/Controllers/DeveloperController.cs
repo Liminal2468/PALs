@@ -1109,6 +1109,24 @@ public sealed class DeveloperController : ControllerBase
         }
     }
 
+    [HttpGet("chat/moderation/archives")]
+    public async Task<IActionResult> ChatMessageArchives(CancellationToken cancellationToken)
+    {
+        if (PrivilegedAuthorizationError() is { } authorizationError) return authorizationError;
+        try
+        {
+            return Ok(new { items = await dataStore.ListUserArchivedChatMessagesAsync(cancellationToken) });
+        }
+        catch (MySqlConnector.MySqlException exception)
+        {
+            logger.LogError(exception, "Developer archived chat message listing failed");
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                error = new { code = "chat_archives_unavailable", message = "User-archived chat messages are currently unavailable." },
+            });
+        }
+    }
+
     [HttpGet("chat/moderation/calls")]
     public async Task<IActionResult> ChatApiCalls(CancellationToken cancellationToken)
     {
@@ -1277,6 +1295,7 @@ public sealed class DeveloperController : ControllerBase
                 "maintenance_message_too_long" => $"The maintenance notice must be {MaintenanceNoticePolicy.MaximumMessageLength} characters or fewer.",
                 "maintenance_time_must_be_future" => "Choose a future maintenance time.",
                 "maintenance_expiry_must_be_future" => "Choose a future notice expiry time.",
+                "maintenance_expiry_must_follow_start" => "The maintenance end time must be after its start time.",
                 _ => "The maintenance notice is invalid.",
             };
             return BadRequest(new { error = new { code = validationError, message = validationMessage } });

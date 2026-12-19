@@ -1678,6 +1678,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         const maintenanceExpiryDate = page.querySelector('[data-maintenance-expiry-date]');
         const maintenanceExpiryTime = page.querySelector('[data-maintenance-expiry-time]');
         const maintenanceNoticeList = page.querySelector('[data-maintenance-notice-list]');
+        const maintenanceLifecycle = page.querySelector('[data-maintenance-lifecycle]');
+        const maintenanceCurrentState = page.querySelector('[data-maintenance-current-state]');
         const workspaceButtons = [...page.querySelectorAll('[data-support-workspace-view]')];
         const ticketList = page.querySelector('[data-admin-support-ticket-list]');
         const ticketCount = page.querySelector('[data-support-ticket-count]');
@@ -1694,12 +1696,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         const replyButton = page.querySelector('[data-admin-ticket-send]');
         const endpoints = {
             logs: '/chat/moderation/logs',
+            archives: '/chat/moderation/archives',
             calls: '/chat/moderation/calls',
             violations: '/chat/moderation/violations',
             announcements: '/chat/announcements',
             maintenance: '/chat/maintenance',
         };
-        const columns = { logs: 6, calls: 7, violations: 6 };
+        const columns = { logs: 6, archives: 6, calls: 7, violations: 6 };
         let activeTab = 'logs';
         let activeWorkspaceView = 'announcements';
         let selectedTicketId = null;
@@ -1745,6 +1748,45 @@ document.addEventListener('DOMContentLoaded', async () => {
                 dateStyle: 'medium',
                 timeStyle: 'short',
             }).format(date) + ' PHT';
+        }
+
+        function maintenanceNoticePhase(item, now = Date.now()) {
+            const maintenanceAt = Date.parse(item.maintenance_at_utc);
+            const expiresAt = Date.parse(item.expires_at_utc);
+            if (!Number.isFinite(maintenanceAt) || !Number.isFinite(expiresAt)) {
+                throw new Error('A maintenance notice has an invalid schedule.');
+            }
+            if (now < maintenanceAt) return 'pre_maintenance';
+            if (now < expiresAt) return 'maintenance';
+            return 'post_maintenance';
+        }
+
+        function renderMaintenanceLifecycle(items) {
+            const phasedItems = items.map(item => ({ item, phase: maintenanceNoticePhase(item) }));
+            const current = phasedItems.find(entry => entry.phase === 'maintenance')
+                || phasedItems
+                    .filter(entry => entry.phase === 'pre_maintenance')
+                    .sort((first, second) =>
+                        Date.parse(first.item.maintenance_at_utc) - Date.parse(second.item.maintenance_at_utc))[0]
+                || phasedItems
+                    .filter(entry => entry.phase === 'post_maintenance')
+                    .sort((first, second) =>
+                        Date.parse(second.item.expires_at_utc) - Date.parse(first.item.expires_at_utc))[0];
+
+            maintenanceLifecycle.querySelectorAll('[data-maintenance-phase]').forEach(stage => {
+                stage.classList.toggle('is-current', stage.dataset.maintenancePhase === current?.phase);
+            });
+            if (!current) {
+                maintenanceCurrentState.textContent = 'No maintenance schedule has been published.';
+                return;
+            }
+
+            const descriptions = {
+                pre_maintenance: 'Pre-maintenance: learners receive the popup and chat remains available.',
+                maintenance: 'Maintenance: chat is unavailable until the scheduled end time.',
+                post_maintenance: 'Post-maintenance: maintenance has finished and the completion status is shown.'
+            };
+            maintenanceCurrentState.textContent = descriptions[current.phase];
         }
 
         function renderMaintenanceCalendar() {
@@ -1924,6 +1966,16 @@ document.addEventListener('DOMContentLoaded', async () => {
                         formatDateTime(item.sent_at),
                     ]);
                 }
+                if (name === 'archives') {
+                    return makeRow([
+                        item.archived_by_name || item.archived_by_user_id,
+                        `${item.subject || 'Conversation'} · ${item.conversation_id}`,
+                        item.sender_name || item.sender_user_id,
+                        item.message_body,
+                        formatDateTime(item.sent_at),
+                        formatDateTime(item.archived_at),
+                    ]);
+                }
                 if (name === 'calls') {
                     const limited = document.createElement('span');
                     limited.className = 'telemetry-pill';
@@ -1965,6 +2017,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         const renderMaintenanceNotices = items => {
             maintenanceNoticeList.replaceChildren();
+            renderMaintenanceLifecycle(items);
             if (!items.length) {
                 const empty = document.createElement('p');
                 empty.className = 'support-chat-empty';
@@ -1980,8 +2033,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const author = document.createElement('strong');
                 author.textContent = `Developer: ${item.author_name || 'PALs staff'}`;
                 const state = document.createElement('span');
-                state.dataset.noticeStatus = item.notice_status || 'published';
-                state.textContent = item.notice_status || 'published';
+                const phase = maintenanceNoticePhase(item);
+                state.dataset.noticeStatus = phase;
+                state.textContent = {
+                    pre_maintenance: 'Pre-maintenance',
+                    maintenance: 'Maintenance',
+                    post_maintenance: 'Post-maintenance'
+                }[phase];
                 header.append(author, state);
                 const message = document.createElement('p');
                 message.textContent = item.message_body || '';
@@ -2018,6 +2076,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         };
 
         const loadTab = async (name = activeTab) => {
+            if (name === 'maintenance') return;
             const target = page.querySelector(`[data-chat-rows="${name}"]`);
             target.replaceChildren();
             if (name === 'announcements') {
@@ -2207,8 +2266,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             page.querySelectorAll('[data-chat-panel]').forEach(panel => {
                 panel.hidden = panel.dataset.chatPanel !== name;
             });
-            void loadTab(name);
-            if (name === 'announcements') void loadMaintenanceNotices();
+            if (name !== 'maintenance') void loadTab(name);
+            if (name === 'maintenance') void loadMaintenanceNotices();
             if (name === 'announcements' && activeWorkspaceView === 'tickets') void loadSupportTickets();
         };
 
@@ -2230,8 +2289,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             if (activeTab === 'announcements' && activeWorkspaceView === 'tickets') {
                 void loadSupportTickets();
             } else {
-                void loadTab();
-                if (activeTab === 'announcements') void loadMaintenanceNotices();
+                if (activeTab === 'maintenance') void loadMaintenanceNotices();
+                else void loadTab();
             }
         });
         form.addEventListener('submit', async event => {
@@ -2274,6 +2333,10 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
             if (maintenanceAt.getTime() <= Date.now() || expiresAt.getTime() <= Date.now()) {
                 setFormStatus(maintenanceStatus, 'Maintenance and notice expiry times must be in the future (PHT).', true);
+                return;
+            }
+            if (expiresAt.getTime() <= maintenanceAt.getTime()) {
+                setFormStatus(maintenanceStatus, 'Maintenance must end after it starts (PHT).', true);
                 return;
             }
 
@@ -2337,6 +2400,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             }
             if (activeTab === 'announcements' && activeWorkspaceView === 'tickets')
                 void loadSupportTickets();
+            if (activeTab === 'maintenance') void loadMaintenanceNotices();
         }, 10000);
         selectTab(activeTab);
     }
@@ -3161,6 +3225,12 @@ document.addEventListener('DOMContentLoaded', async () => {
             document.getElementById('developerLogout')?.addEventListener('click', async () => {
                 await fetch(developerRoute('/dev/logout'), { method: 'POST' }).catch(() => {});
                 window.location.assign('/');
+            });
+            const developerLogout = document.getElementById('developerLogout');
+            developerLogout?.addEventListener('keydown', event => {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                event.preventDefault();
+                developerLogout.click();
             });
             return true;
         } catch (error) {

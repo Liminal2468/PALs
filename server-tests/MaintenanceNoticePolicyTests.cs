@@ -49,4 +49,19 @@ public sealed class MaintenanceNoticePolicyTests
                 future,
                 now));
     }
+
+    [Fact]
+    public void RequiresMaintenanceEndToFollowItsStart()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var maintenanceAt = now.AddHours(1);
+
+        Assert.Equal(
+            "maintenance_expiry_must_follow_start",
+            MaintenanceNoticePolicy.Validate(
+                "Notice",
+                maintenanceAt,
+                maintenanceAt,
+                now));
+    }
 }

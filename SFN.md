@@ -625,3 +625,16 @@ Note for @Liminal2468 use tripple dash for horizonal rule in markdown next time.
 The following are what i finished some parts of this checklist is still unchecked but that is a question the leader will answer later. For now i sleep in peace.
 
 
+# Build 6.4-cs
+
+The newer version consist of the new UI fixes and suggestions:
+
+- PATCH ResourceUploadMultipartGuard - Allows multipart uploads on the resource upload route while rejecting invalid request content types.
+- PATCH MobileChatLayout - Improves mobile chat spacing and expands the chat layout to use the available page height.
+- PATCH MarkdownTableRendering - Adds safe Markdown table rendering and matching chat styles.
+- PATCH DummyAccountFeatureToggle - Adds the `DUMMY_ACCOUNT` setting to control dummy sign-in and CLI account creation.
+- ADDED UserMessageArchives - Lets users hide messages from their own view while preserving them in the administrator's User archives.
+- ADDED PeerProfileViewer - Adds a read-only peer profile modal in chat without exposing private account-management data.
+- ADDED DummyAccountManagement - Adds expiring dummy accounts with create, list, remove, and session-audit support.
+- ADDED ChatArchiveSchemaV22 - Adds the database table needed for per-user hidden-message archives.
+- ADDED READMEQuoteNotes - Restores and updates the project README's signature quote notes for the current two-service architecture.

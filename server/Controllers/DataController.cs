@@ -32,6 +32,7 @@ public sealed class DataController : ControllerBase
     private readonly ResourceFileStorage resourceFiles;
     private readonly ILogger<DataController> logger;
     private readonly string hostKey;
+    private readonly bool dummyAccountEnabled;
     private const string TermsVersion = "pals-terms-v1";
 
     public DataController(
@@ -60,6 +61,7 @@ public sealed class DataController : ControllerBase
         this.resourceFiles = resourceFiles;
         this.logger = logger;
         hostKey = configuration["HOST_SHARED_KEY"] ?? "";
+        dummyAccountEnabled = configuration.GetValue("DUMMY_ACCOUNT", true);
     }
 
     [HttpPost("auth/login")]
@@ -74,7 +76,7 @@ public sealed class DataController : ControllerBase
             return Ok(new { adminLoginRequired = true });
         if (DummyAccountRules.HasDummyPrefix(email))
         {
-            if (!DummyAccountRules.IsDummyEmail(email))
+            if (!dummyAccountEnabled || !DummyAccountRules.IsDummyEmail(email))
                 return Unauthorized(Error("account_not_recognized", "The account format is not recognized."));
             var dummy = await store.FindActiveDummyByEmailAsync(email!, cancellationToken);
             if (dummy is null)
@@ -1094,6 +1096,37 @@ public sealed class DataController : ControllerBase
         {
             items = await store.ListChatMessagesAsync(id, current.User!.Id, beforeMessageId, limit, cancellationToken),
         });
+    }
+
+    [HttpGet("users/{id:long}/profile")]
+    [EnableRateLimiting("chat-read")]
+    public async Task<IActionResult> ChatUserProfile(long id, CancellationToken cancellationToken)
+    {
+        var current = await CurrentUser(cancellationToken);
+        if (current.Error is not null) return current.Error;
+        if (!ChatRoleAllowed(current.User!))
+            return Forbidden("Chat profiles are available to student, tutor, and tutee accounts.");
+        if (id <= 0)
+            return BadRequest(Error("invalid_user_id", "The user ID must be positive."));
+
+        var profile = await store.GetPublicChatProfileAsync(id, cancellationToken);
+        return profile is null
+            ? NotFound(Error("user_not_found", "The active student profile was not found."))
+            : Ok(new { profile });
+    }
+
+    [HttpDelete("chat/messages/{messageId:long}")]
+    public async Task<IActionResult> HideChatMessage(long messageId, CancellationToken cancellationToken)
+    {
+        var current = await CurrentUser(cancellationToken);
+        if (current.Error is not null) return current.Error;
+        if (!ChatRoleAllowed(current.User!))
+            return Forbidden("Chat is available to student, tutor, and tutee accounts.");
+        if (messageId <= 0)
+            return BadRequest(Error("invalid_message_id", "A valid message ID is required."));
+        if (!await store.HideChatMessageForUserAsync(messageId, current.User!.Id, cancellationToken))
+            return NotFound(Error("message_not_found", "The message was not found or is not accessible to this account."));
+        return Ok(new { messageId, hidden = true });
     }
 
     [HttpGet("chat/conversations/{id:long}/typing")]

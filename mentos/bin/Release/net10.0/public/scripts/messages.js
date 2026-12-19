@@ -82,6 +82,7 @@
         const sessionOfferStatus = workspace.querySelector('[data-chat-session-offer-status]');
         const sessionOfferActions = workspace.querySelector('[data-chat-session-offer-actions]');
         const requestDispositionActions = workspace.querySelector('[data-chat-request-dispositions]');
+        const profileHost = workspace.querySelector('[data-message-profile-host]');
         const conversations = new Map();
         let selectedConversationId = null;
         let activeChannel = null;
@@ -105,6 +106,10 @@
         let typingErrorMessage = null;
         let activeSenderMenuTrigger = null;
         let sessionOfferRequest = 0;
+        let maintenancePhase = window.PalsMaintenanceState?.phase || 'none';
+        let composerClosed = false;
+        let maintenanceStatusActive = false;
+        let profileDialogPromise = null;
 
         function setQuickRepliesOpen(open) {
             quickReplies.hidden = !open;
@@ -148,7 +153,7 @@
                 : Math.max(8, anchor.top - menuBounds.height - 4);
             menu.style.left = `${left}px`;
             menu.style.top = `${top}px`;
-            menu.querySelector('[data-report-user]')?.focus();
+            menu.querySelector('[data-message-view-profile]')?.focus();
         }
 
         function handleMessageListClick(event) {
@@ -158,6 +163,13 @@
             const trigger = target.closest('[data-message-sender-menu-toggle]');
             if (trigger) {
                 toggleSenderMenu(trigger);
+            } else if (target.closest('[data-message-hide]')) {
+                const button = target.closest('[data-message-hide]');
+                void hideMessageFromView(button.dataset.messageHide);
+            } else if (target.closest('[data-message-view-profile]')) {
+                const button = target.closest('[data-message-view-profile]');
+                closeSenderMenus();
+                void openUserProfile(button.dataset.messageViewProfile);
             } else if (target.closest('[data-report-user]')) {
                 closeSenderMenus();
             }
@@ -204,6 +216,69 @@
             errorElement.hidden = !message;
         }
 
+        async function openUserProfile(userId) {
+            try {
+                if (!profileDialogPromise) {
+                    profileDialogPromise = fetch('/components/usrview/modal.user-profile.html', {
+                        credentials: 'same-origin',
+                        cache: 'no-store'
+                    }).then(async response => {
+                        if (!response.ok) throw new Error(`Profile viewer could not be loaded (${response.status}).`);
+                        const markup = await response.text();
+                        const parsed = new DOMParser().parseFromString(markup, 'text/html');
+                        const dialog = parsed.querySelector('[data-message-profile-dialog]');
+                        if (!dialog) throw new Error('The profile viewer component is invalid.');
+                        const imported = document.importNode(dialog, true);
+                        profileHost.append(imported);
+                        imported.querySelectorAll('[data-message-profile-close]').forEach(button => {
+                            button.addEventListener('click', () => imported.close());
+                        });
+                        imported.addEventListener('click', event => {
+                            if (event.target === imported) imported.close();
+                        });
+                        return imported;
+                    }).catch(error => {
+                        profileDialogPromise = null;
+                        throw error;
+                    });
+                }
+
+                const dialog = await profileDialogPromise;
+                const name = dialog.querySelector('[data-message-profile-name]');
+                const role = dialog.querySelector('[data-message-profile-role]');
+                const grade = dialog.querySelector('[data-message-profile-grade]');
+                const subjects = dialog.querySelector('[data-message-profile-subjects]');
+                const bio = dialog.querySelector('[data-message-profile-bio]');
+                const status = dialog.querySelector('[data-message-profile-status]');
+                name.textContent = 'Loading profile…';
+                role.textContent = '';
+                grade.textContent = '—';
+                subjects.textContent = '—';
+                bio.textContent = '';
+                status.textContent = '';
+                if (!dialog.open) dialog.showModal();
+                dialog.querySelector('[data-message-profile-close]').focus();
+
+                const result = await api(`/users/${encodeURIComponent(userId)}/profile`);
+                const profile = result.profile;
+                name.textContent = profile.displayName || 'PALs member';
+                role.textContent = String(profile.role || 'student').replaceAll('_', ' ');
+                grade.textContent = [profile.grade, profile.section].filter(Boolean).join(' · ') || 'Not shared';
+                subjects.textContent = Array.isArray(profile.subjects) && profile.subjects.length
+                    ? profile.subjects.join(', ')
+                    : 'No learning interests shared';
+                bio.textContent = profile.bio || 'No profile description shared.';
+            } catch (error) {
+                const dialog = profileHost.querySelector('[data-message-profile-dialog]');
+                if (dialog) {
+                    dialog.querySelector('[data-message-profile-name]').textContent = 'Profile unavailable';
+                    dialog.querySelector('[data-message-profile-status]').textContent = error.message;
+                } else {
+                    setError(error.message);
+                }
+            }
+        }
+
         function setTypingError(error) {
             typingErrorMessage = `Typing indicator unavailable: ${error.message}`;
             setError(typingErrorMessage);
@@ -240,6 +315,31 @@
                 : null;
             statusEntry = entry;
             renderStatus();
+        }
+
+        function applyMaintenanceState(phase = maintenancePhase) {
+            maintenancePhase = phase;
+            const locked = maintenancePhase === 'maintenance';
+            const disabled = locked || composerClosed;
+            input.disabled = disabled;
+            sendButton.disabled = disabled || Boolean(pendingSend) || !input.value.trim();
+            quickRepliesToggle.disabled = disabled;
+            sendOptionsToggle.disabled = disabled;
+            sendOnEnter.disabled = disabled;
+            quickReplies.querySelectorAll('button').forEach(button => {
+                button.disabled = disabled;
+            });
+            studentSearchInput.disabled = locked;
+            studentSearchResults.querySelectorAll('[data-message-student-id]').forEach(button => {
+                button.disabled = locked;
+            });
+            if (locked && activeChannel === 'conversation') {
+                maintenanceStatusActive = true;
+                setStatus('Chat is unavailable during scheduled maintenance. Existing messages remain readable.');
+            } else if (maintenanceStatusActive) {
+                maintenanceStatusActive = false;
+                setStatus(composerClosed ? 'This session is closed. Messages can still be read.' : '');
+            }
         }
 
         function updateTypingState(conversationId, isTyping) {
@@ -511,6 +611,13 @@
                     menu.setAttribute('role', 'menu');
                     menu.setAttribute('aria-label', `Actions for ${message.senderName || 'this user'}`);
 
+                    const viewProfile = document.createElement('button');
+                    viewProfile.className = 'message-report-menu-item';
+                    viewProfile.type = 'button';
+                    viewProfile.setAttribute('role', 'menuitem');
+                    viewProfile.dataset.messageViewProfile = String(message.senderUserId);
+                    viewProfile.textContent = 'View profile';
+
                     const report = document.createElement('button');
                     report.className = 'message-report-menu-item';
                     report.type = 'button';
@@ -521,7 +628,7 @@
                     report.dataset.reportConversationId = String(selectedConversationId);
                     report.dataset.reportMessageId = String(message.id);
                     report.textContent = 'Report user';
-                    menu.append(report);
+                    menu.append(viewProfile, report);
                     body.append(menu);
                 }
 
@@ -567,7 +674,13 @@
                     picker.hidden = !picker.hidden;
                     addReaction.setAttribute('aria-expanded', String(!picker.hidden));
                 });
-                reactionBar.append(addReaction, picker);
+                const hideMessage = document.createElement('button');
+                hideMessage.className = 'message-hide-button';
+                hideMessage.type = 'button';
+                hideMessage.dataset.messageHide = String(message.id);
+                hideMessage.setAttribute('aria-label', 'Hide this message from your view');
+                hideMessage.textContent = 'Hide for me';
+                reactionBar.append(addReaction, picker, hideMessage);
                 body.append(reactionBar);
                 text.addEventListener('dblclick', () => void toggleReaction(message.id, '👍'));
                 entry.append(avatar, body);
@@ -642,6 +755,19 @@
             const result = await api(`/chat/conversations/${conversationId}/messages?limit=50`);
             if (request !== messagesRequest || selectedConversationId !== conversationId) return;
             renderMessages(result.items || []);
+        }
+
+        async function hideMessageFromView(messageId) {
+            if (!messageId || !selectedConversationId || activeChannel !== 'conversation') return;
+            const conversationId = selectedConversationId;
+            try {
+                await api(`/chat/messages/${encodeURIComponent(messageId)}`, { method: 'DELETE' });
+                if (selectedConversationId === conversationId && activeChannel === 'conversation')
+                    await loadMessages(conversationId);
+                await loadConversationList();
+            } catch (error) {
+                setError(error.message);
+            }
         }
 
         async function loadAnnouncements() {
@@ -852,10 +978,11 @@
             workspace.querySelector('[data-message-session-status]').textContent =
                 isDirect ? 'Direct message' : conversation.sessionStatus.replaceAll('_', ' ');
 
-            const closed = !isDirect && (conversation.sessionStatus === 'cancelled' || conversation.sessionStatus === 'no_show');
-            input.disabled = closed;
-            sendButton.disabled = closed || Boolean(pendingSend) || !input.value.trim();
-            if (closed) setStatus('This session is closed. Messages can still be read.');
+            composerClosed = !isDirect && (conversation.sessionStatus === 'cancelled' || conversation.sessionStatus === 'no_show');
+            applyMaintenanceState();
+            if (composerClosed && maintenancePhase !== 'maintenance') {
+                setStatus('This session is closed. Messages can still be read.');
+            }
 
             renderList();
             void pollTyping();
@@ -978,6 +1105,7 @@
                         button.className = 'message-student-result';
                         button.type = 'button';
                         button.dataset.messageStudentId = String(student.id);
+                        button.disabled = maintenancePhase === 'maintenance';
                         const name = document.createElement('span');
                         name.textContent = student.displayName || 'Student';
                         const action = document.createElement('small');
@@ -998,6 +1126,7 @@
         studentSearchResults?.addEventListener('click', async event => {
             const button = event.target.closest('[data-message-student-id]');
             if (!button) return;
+            if (maintenancePhase === 'maintenance') return;
             button.disabled = true;
             setError('');
             try {
@@ -1074,7 +1203,11 @@
         form.addEventListener('submit', async event => {
             event.preventDefault();
             const message = input.value.trim();
-            if (!selectedConversationId || !message || message.length > maxLength || pendingSend) return;
+            if (maintenancePhase === 'maintenance'
+                || !selectedConversationId
+                || !message
+                || message.length > maxLength
+                || pendingSend) return;
             const conversationId = selectedConversationId;
             if (message !== pendingMessageText) {
                 pendingClientMessageId = crypto.randomUUID();
@@ -1120,6 +1253,11 @@
             }
         });
 
+        const handleMaintenancePhase = event => {
+            applyMaintenanceState(event.detail?.phase || 'none');
+        };
+        window.addEventListener('pals:maintenance-phase', handleMaintenancePhase);
+        applyMaintenanceState();
         renderList();
         void loadConversationList();
         refreshTimer = window.setInterval(() => {
@@ -1138,6 +1276,7 @@
             messageList.removeEventListener('keydown', handleSenderMenuKeydown);
             messageList.removeEventListener('scroll', handleSenderMenuScroll);
             window.removeEventListener('resize', handleSenderMenuScroll);
+            window.removeEventListener('pals:maintenance-phase', handleMaintenancePhase);
             if (typingPollTimer) window.clearInterval(typingPollTimer);
             if (typingHeartbeatTimer) window.clearInterval(typingHeartbeatTimer);
             if (typingIdleTimer) window.clearTimeout(typingIdleTimer);

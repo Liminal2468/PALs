@@ -51,6 +51,7 @@
     let maintenanceToastPollTimer = null;
     let maintenanceToastRequestInFlight = false;
     let maintenanceToastMarkupPromise = null;
+    let maintenanceChatPhase = 'none';
     const renderedMaintenanceNoticeIds = new Set();
     const dismissedMaintenanceNoticeIds = new Set();
     let activeAnalyticsPage = null;
@@ -83,7 +84,7 @@
         if (!host) throw new Error('The maintenance notice host is unavailable.');
         if (host.querySelector('[data-maintenance-toast-stack]')) return;
         if (!maintenanceToastMarkupPromise) {
-            maintenanceToastMarkupPromise = fetch('/components/maintenance/toast.post-maintenance.html?v=maintenance-toast-v1', { cache: 'no-store' })
+            maintenanceToastMarkupPromise = fetch('/components/maintenance/toast.post-maintenance.html?v=maintenance-lifecycle-v1', { cache: 'no-store' })
                 .then(async response => {
                     if (!response.ok) throw new Error('The maintenance notice component could not be loaded.');
                     host.innerHTML = await response.text();
@@ -99,13 +100,60 @@
         await maintenanceToastMarkupPromise;
     }
 
-    function formatMaintenanceTime(value) {
-        const date = new Date(value);
-        if (Number.isNaN(date.getTime())) throw new Error('A maintenance notice has an invalid time.');
-        const time = formatPhtDate(date, { hour: 'numeric', minute: '2-digit' });
-        const dateKey = phtDateKey(date);
-        if (dateKey === phtDateKey(new Date())) return `${time} today (PHT)`;
-        return `${time} on ${formatPhtDate(date, { day: '2-digit', month: '2-digit', year: 'numeric' })} (PHT)`;
+    function maintenanceNoticePhase(item, now = Date.now()) {
+        const maintenanceAt = Date.parse(item.maintenance_at_utc);
+        const expiresAt = Date.parse(item.expires_at_utc);
+        if (!Number.isFinite(maintenanceAt) || !Number.isFinite(expiresAt)) {
+            throw new Error('A maintenance notice has an invalid schedule.');
+        }
+        if (now < maintenanceAt) return 'pre_maintenance';
+        if (now < expiresAt) return 'maintenance';
+        return 'post_maintenance';
+    }
+
+    function formatMaintenanceTime(item, phase) {
+        const maintenanceAt = new Date(item.maintenance_at_utc);
+        const expiresAt = new Date(item.expires_at_utc);
+        if (Number.isNaN(maintenanceAt.getTime()) || Number.isNaN(expiresAt.getTime())) {
+            throw new Error('A maintenance notice has an invalid time.');
+        }
+        const start = formatPhtDate(maintenanceAt, { dateStyle: 'medium', timeStyle: 'short' });
+        const end = formatPhtDate(expiresAt, { dateStyle: 'medium', timeStyle: 'short' });
+        if (phase === 'maintenance') return `Started ${start} · ends ${end} PHT`;
+        if (phase === 'post_maintenance') return `Finished ${end} PHT`;
+        return `Expected ${start} PHT`;
+    }
+
+    function applyMaintenanceChatState(phase, notice) {
+        maintenanceChatPhase = phase;
+        window.PalsMaintenanceState = { phase, notice };
+        const chatNav = document.querySelector('.nav-item[data-page="messages"]');
+        const locked = phase === 'maintenance';
+        chatNav?.classList.toggle('is-maintenance-disabled', locked);
+        chatNav?.setAttribute('aria-disabled', String(locked));
+        chatNav?.setAttribute(
+            'title',
+            locked ? 'Chat is unavailable during scheduled maintenance.' : '');
+        window.dispatchEvent(new CustomEvent('pals:maintenance-phase', {
+            detail: { phase, notice }
+        }));
+    }
+
+    function applyMaintenanceToastState(toast, item, phase) {
+        const labels = {
+            pre_maintenance: 'Scheduled maintenance',
+            maintenance: 'Maintenance in progress',
+            post_maintenance: 'Maintenance complete'
+        };
+        toast.dataset.maintenancePhase = phase;
+        toast.classList.remove('is-pre_maintenance', 'is-maintenance', 'is-post_maintenance');
+        toast.classList.add(`is-${phase}`);
+        toast.querySelector('[data-maintenance-label]').textContent = labels[phase];
+        toast.querySelector('[data-maintenance-author]').textContent = `Developer: ${item.author_name || 'PALs staff'}`;
+        toast.querySelector('[data-maintenance-message]').textContent = item.message_body || '';
+        const scheduledTime = toast.querySelector('[data-maintenance-time]');
+        scheduledTime.dateTime = item.maintenance_at_utc;
+        scheduledTime.textContent = formatMaintenanceTime(item, phase);
     }
 
     async function refreshMaintenanceToasts() {
@@ -120,6 +168,16 @@
 
             const result = await api('/maintenance/notices');
             if (!Array.isArray(result.items)) throw new Error('The maintenance notice response is invalid.');
+            const phaseNotice = result.items
+                .map(item => ({ item, phase: maintenanceNoticePhase(item) }))
+                .find(entry => entry.phase === 'maintenance')
+                || result.items
+                    .map(item => ({ item, phase: maintenanceNoticePhase(item) }))
+                    .find(entry => entry.phase === 'pre_maintenance')
+                || result.items
+                    .map(item => ({ item, phase: maintenanceNoticePhase(item) }))
+                    .find(entry => entry.phase === 'post_maintenance');
+            applyMaintenanceChatState(phaseNotice?.phase || 'none', phaseNotice?.item || null);
             const activeIds = new Set(result.items.map(item => String(item.id)));
             stack.querySelectorAll('[data-maintenance-toast]').forEach(toast => {
                 if (activeIds.has(toast.dataset.maintenanceNoticeId)) return;
@@ -129,17 +187,22 @@
 
             for (const item of result.items) {
                 const id = String(item.id ?? '');
-                if (!id || renderedMaintenanceNoticeIds.has(id) || dismissedMaintenanceNoticeIds.has(id)) continue;
+                const phase = maintenanceNoticePhase(item);
+                const dismissalKey = `${id}:${phase}`;
+                if (!id || dismissedMaintenanceNoticeIds.has(dismissalKey)) continue;
+                const existingToast = [...stack.querySelectorAll('[data-maintenance-toast]')]
+                    .find(toast => toast.dataset.maintenanceNoticeId === id);
+                if (existingToast) {
+                    applyMaintenanceToastState(existingToast, item, phase);
+                    continue;
+                }
+                if (renderedMaintenanceNoticeIds.has(id)) continue;
                 const toast = template.content.firstElementChild?.cloneNode(true);
                 if (!(toast instanceof HTMLElement)) throw new Error('The maintenance notice template is invalid.');
                 toast.dataset.maintenanceNoticeId = id;
-                toast.querySelector('[data-maintenance-author]').textContent = `Developer: ${item.author_name || 'PALs staff'}`;
-                toast.querySelector('[data-maintenance-message]').textContent = item.message_body || '';
-                const scheduledTime = toast.querySelector('[data-maintenance-time]');
-                scheduledTime.dateTime = item.maintenance_at_utc;
-                scheduledTime.textContent = formatMaintenanceTime(item.maintenance_at_utc);
+                applyMaintenanceToastState(toast, item, phase);
                 toast.querySelector('[data-maintenance-dismiss]').addEventListener('click', () => {
-                    dismissedMaintenanceNoticeIds.add(id);
+                    dismissedMaintenanceNoticeIds.add(`${id}:${toast.dataset.maintenancePhase}`);
                     renderedMaintenanceNoticeIds.delete(id);
                     toast.remove();
                 });

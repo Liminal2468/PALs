@@ -65,6 +65,86 @@ credentials must come from the AWS SDK default credential chain (for example,
 an attached role or environment/profile credentials), not from the YAML file.
 `AWS_REGION` defaults to `ap-southeast-2`.
 
+## Server commands
+
+Run all commands below from the [server/](.) directory unless stated otherwise.
+
+### Build, run, publish, and service
+
+| Command | Purpose |
+|---|---|
+| `./run` | Run DBSERV with `dotnet run` using `Palsys.Server.csproj`. |
+| `dotnet build Palsys.Server.csproj` | Build the server project without publishing. |
+| `dotnet run --project Palsys.Server.csproj` | Start DBSERV directly with the .NET CLI. |
+| `dotnet test ../server-tests/MatchingAlgorithms.Tests.csproj` | Run the server and Mentos test project from `server/`. |
+| `dotnet test authentication/totp-cs/tests/Totp.Tests/Totp.Tests.csproj` | Run the standalone TOTP reference implementation tests. |
+| `dotnet build authentication/vf-sender-cs/vf-sender-cs.csproj` | Build the standalone SES verification-sender reference project. |
+| `dotnet publish Palsys.Server.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=false -o publish` | Create the Linux x64 self-contained publish used for the service installer. |
+| `./run-published` | Start the executable in `server/publish/Palsys.Server`; requires a prior publish. |
+| `sudo ./install-service.sh` | Install and enable `palsys.service` for the stable checkout location. |
+| `sudo systemctl restart palsys.service` | Restart the installed DBSERV systemd service. |
+| `sudo systemctl status palsys.service` | Inspect the installed DBSERV service status and recent journal context. |
+| `sudo systemctl stop palsys.service` | Stop the installed DBSERV service. |
+| `curl -fsS http://127.0.0.1:8432/db/health` | Check DBSERV health locally. |
+
+The service installer requires a published executable and the `palsys`
+system user. It creates `/var/lib/palsys/dataprotection`, links
+`/usr/local/libexec/palsys-server` to `run-published`, and installs
+`palsys.service`.
+
+### Direct developer and account CLI commands
+
+| Command | Purpose |
+|---|---|
+| `dotnet run --project Palsys.Server.csproj -- --seed-developer EMAIL developer` | Interactively seed or update a developer account and password. |
+| `dotnet run --project Palsys.Server.csproj -- --seed-developer EMAIL admin` | Interactively seed or update an administrator account and password. |
+| `dotnet run --project Palsys.Server.csproj -- --cli register-list` | List privileged Identity accounts and whether a password is assigned. |
+| `dotnet run --project Palsys.Server.csproj -- --cli userctrl-list` | List non-dummy student accounts. |
+| `dotnet run --project Palsys.Server.csproj -- --cli userctrl-read USERID` | Read a student account, retained sessions, learning sessions, and recorded audit activity. |
+| `dotnet run --project Palsys.Server.csproj -- --cli assign developer EMAIL` | Permanently assign the developer role to an existing linked account. |
+| `dotnet run --project Palsys.Server.csproj -- --cli dummy list` | List dummy accounts and their expiry/status. |
+| `dotnet run --project Palsys.Server.csproj -- --cli dummy create -ID 123456 [-n NAME] [-r ROLE]...` | Create a dummy account; repeat `-r` for student, tutor, tutee, or admin roles. |
+| `dotnet run --project Palsys.Server.csproj -- --cli dummy remove -ID 123456` | Remove an eligible dummy account and revoke its sessions. |
+
+`--seed-developer` and account-management commands require database access and
+must be run by an authorized operator. Interactive password prompts never place
+the password in shell history or source files.
+
+### Convenience scripts
+
+| Command | Purpose |
+|---|---|
+| `./src/register dev EMAIL` | Register a developer Identity account through `--register-dev`. |
+| `./src/register list` | Alias for the privileged account list. |
+| `./src/assign developer EMAIL` | Assign the developer role through the direct CLI. |
+| `./src/userctrl list` | List non-dummy student accounts. |
+| `./src/userctrl read USERID` | Read one student's account and activity data. |
+| `./src/dummy create -ID 123456 [-n NAME] [-r ROLE]...` | Create a development dummy account. |
+| `./src/dummy list` | List dummy accounts. |
+| `./src/dummy remove -ID 123456` | Remove a dummy account. |
+| `./src/permchk FILE...` | Make each named file executable if it exists. |
+| `./src/gen create key [-N LENGTH] [-p|--print]` | Create a private key file under `.keygen/`, or print a generated key after confirmation. |
+
+Dummy creation is disabled when `DUMMY_ACCOUNT: false` or
+`DUMMY_ACCOUNT=false` is active in the server configuration. Listing and
+removal remain available.
+
+### Restricted email smoke command
+
+Run this only from the repository root, with the two confirmation environment
+variables set and permission to send the fixed test email:
+
+```bash
+PALS_EMAIL_SEND_CONFIRM=1 \
+PALS_PASSWORD_RESET_SMOKE_CONFIRM=1 \
+SENDER_EMAIL=noreply@noteriety.top \
+AWS_REGION=ap-southeast-2 \
+dotnet run --project server-tests/email-smoke/EmailSenderSmoke.csproj -- --send-invalid-password-reset-smoke
+```
+
+The smoke recipient is fixed by the harness, and the generated reset key is
+intentionally invalid. Ordinary builds and tests do not send email.
+
 The login attempt is held in memory and expires at the earlier of `PENDING_TTL`
 or the TOTP code's validity window. A process restart invalidates pending
 attempts. SES delivery failures return a service-unavailable response and do
@@ -155,6 +235,8 @@ account or change its password. This is a privileged operation.
 
 Dummy accounts can be managed with `./src/dummy`. IDs must be
 six digits and are preserved as text; accounts expire 30 days after creation.
+The `DUMMY_ACCOUNT` boolean in `config.yaml` controls dummy-account sign-in and
+creation, and defaults to `true` when omitted.
 IDs `000001` and `000002` are valid dummy IDs. Without `-r`, the account
 receives `student` and `admin` roles. Supplying repeatable
 `-r` flags selects the specified roles; tutor accounts receive a verified
@@ -232,8 +314,9 @@ Administrator-authored maintenance notices require
 after v20. Back up the target database and apply the migration with a
 migration administrator before deploying code that reads or writes
 `maintenance_notices`; do not grant the DBSERV application account schema
-management privileges. Notices publish immediately and expire at the
-administrator-selected time. The Mentos scheduler accepts PHT date/time input
+management privileges. Notices publish immediately, enter maintenance at the
+administrator-selected start, and expose a 30-minute post-maintenance completion
+state after the selected end. The Mentos scheduler accepts PHT date/time input
 and sends UTC timestamps to DBSERV. Request examples are in
 [`MaintenanceNotices.http`](MaintenanceNotices.http).
 

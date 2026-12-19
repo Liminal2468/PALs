@@ -2,6 +2,8 @@ using System.Text.RegularExpressions;
 
 namespace Palsys.Server.Data;
 
+// TODO: Remove As soon as development phase ends
+// Dummy-account rules are defined here; authentication is wired through Controllers/DataController.cs.
 public static partial class DummyAccountRules
 {
     private static readonly string[] AllowedRoles = ["student", "tutor", "tutee", "admin"];

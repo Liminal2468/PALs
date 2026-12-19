@@ -111,6 +111,10 @@ public sealed class AdminProxyController(
     public Task<IActionResult> ChatLogs(CancellationToken cancellationToken) =>
         ProxyAsync("dev/chat/moderation/logs", cancellationToken);
 
+    [HttpGet("/admin/api/chat/moderation/archives")]
+    public Task<IActionResult> ChatArchives(CancellationToken cancellationToken) =>
+        ProxyAsync("dev/chat/moderation/archives", cancellationToken);
+
     [HttpGet("/admin/api/chat/moderation/calls")]
     public Task<IActionResult> ChatCalls(CancellationToken cancellationToken) =>
         ProxyAsync("dev/chat/moderation/calls", cancellationToken);

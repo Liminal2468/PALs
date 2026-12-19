@@ -5,6 +5,7 @@ using System.Text.Json;
 
 namespace Palsys.Server.Data;
 
+// Shared account state carries dummy identity and expiry through lookups and sessions.
 public sealed record PalsUser(
     long Id,
     string Email,
@@ -15,6 +16,7 @@ public sealed record PalsUser(
     bool IsDummy = false,
     DateTime? DummyExpiresAt = null,
     bool TrustedAdminSession = false);
+// Account summaries preserve dummy status for management and eligibility checks.
 public sealed record PalsAccountSummary(
     long Id,
     string Email,
@@ -22,6 +24,7 @@ public sealed record PalsAccountSummary(
     string Status,
     IReadOnlyList<string> Roles,
     bool IsDummy = false);
+// Dummy-account administration data and creation outcomes.
 public sealed record DummyAccountSummary(
     string DummyId,
     string Email,
@@ -81,6 +84,7 @@ public sealed record PalsRecentLearningRequest(
     string PreferredFormat,
     string? RequestedHelp,
     DateTimeOffset CreatedAt);
+// Developer account-management profiles expose whether the account is a dummy.
 public sealed record PalsUserManagementProfile(
     long Id,
     string Email,
@@ -185,6 +189,7 @@ public sealed class PalsDataStore
 
     public async Task<PalsUser?> FindUserAsync(string email, CancellationToken cancellationToken)
     {
+        // Dummy accounts resolve only while unexpired and keep learner-role ordering.
         const string sql = """
             SELECT u.id, u.email, u.display_name, u.account_status, u.school_id,
                    u.is_dummy, u.dummy_expires_at,
@@ -217,6 +222,7 @@ public sealed class PalsDataStore
 
     public async Task<PalsUser?> FindUserByIdAsync(long userId, CancellationToken cancellationToken)
     {
+        // ID-based lookup applies the same dummy expiry and learner-role rules.
         var rows = await QueryAsync("""
             SELECT u.id, u.email, u.display_name, u.account_status, u.school_id,
                    u.is_dummy, u.dummy_expires_at,
@@ -238,6 +244,7 @@ public sealed class PalsDataStore
 
     public async Task<Dictionary<string, object?>?> GetProfileAsync(long userId, CancellationToken cancellationToken)
     {
+        // Profiles expose dummy markers and prioritize learner roles for dummy accounts.
         var rows = await QueryAsync("""
             SELECT u.id, u.email, u.display_name, u.account_status, u.school_id,
                    u.is_dummy, u.dummy_expires_at,
@@ -295,8 +302,63 @@ public sealed class PalsDataStore
         };
     }
 
+    public async Task<Dictionary<string, object?>?> GetPublicChatProfileAsync(
+        long userId,
+        CancellationToken cancellationToken)
+    {
+        // Public profiles allow only active, unexpired dummy learner accounts.
+        var rows = await QueryAsync("""
+            SELECT u.id, u.display_name, sp.grade_level,
+                   COALESCE(sp.section, sp.strand) AS section, sp.bio,
+                   (SELECT r.role_key
+                    FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                    WHERE ur.user_id = u.id
+                    ORDER BY FIELD(r.role_key, 'tutor', 'tutee', 'student')
+                    LIMIT 1) AS role_key
+            FROM users u
+            LEFT JOIN student_profiles sp ON sp.user_id = u.id
+            WHERE u.id = @id
+              AND u.account_status = 'active'
+              AND (u.is_dummy = FALSE OR u.dummy_expires_at > UTC_TIMESTAMP(3))
+              AND EXISTS (
+                  SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                  WHERE ur.user_id = u.id AND r.role_key IN ('student', 'tutor', 'tutee')
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+                  WHERE ur.user_id = u.id AND r.role_key IN ('admin', 'developer')
+              )
+            LIMIT 1
+            """, cancellationToken, ("@id", userId));
+        if (rows.Count == 0) return null;
+
+        var row = rows[0];
+        var subjects = await QueryAsync("""
+            SELECT s.name
+            FROM user_subject_preferences usp
+            JOIN subjects s ON s.id = usp.subject_id AND s.is_active = TRUE
+            WHERE usp.user_id = @user
+            ORDER BY s.name
+            """, cancellationToken, ("@user", userId));
+        int? gradeLevel = row["grade_level"] is null or DBNull
+            ? null
+            : Convert.ToInt32(row["grade_level"], System.Globalization.CultureInfo.InvariantCulture);
+
+        return new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["id"] = Convert.ToInt64(row["id"], System.Globalization.CultureInfo.InvariantCulture),
+            ["displayName"] = Convert.ToString(row["display_name"]),
+            ["role"] = Convert.ToString(row["role_key"]) ?? "student",
+            ["grade"] = gradeLevel is null ? null : gradeLevel == 13 ? "College" : $"Grade {gradeLevel}",
+            ["section"] = row["section"] is DBNull ? null : Convert.ToString(row["section"]),
+            ["bio"] = row["bio"] is DBNull ? null : Convert.ToString(row["bio"]),
+            ["subjects"] = subjects.Select(subject => Convert.ToString(subject["name"]) ?? "").ToArray(),
+        };
+    }
+
     public async Task<PalsAccountSummary?> FindAccountSummaryAsync(long userId, CancellationToken cancellationToken)
     {
+        // Account summaries preserve dummy status for management and eligibility checks.
         var rows = await QueryAsync("""
             SELECT u.id, u.email, u.display_name, u.account_status, u.is_dummy,
                    GROUP_CONCAT(DISTINCT r.role_key ORDER BY FIELD(r.role_key, 'admin', 'developer', 'tutor', 'tutee', 'student') SEPARATOR ',') AS role_keys
@@ -323,6 +385,7 @@ public sealed class PalsDataStore
 
     public async Task<IReadOnlyList<PalsAccountSummary>> ListAccountSummariesAsync(CancellationToken cancellationToken)
     {
+        // Bulk account summaries preserve dummy status for management and filtering.
         var rows = await QueryAsync("""
             SELECT u.id, u.email, u.display_name, u.account_status, u.is_dummy,
                    GROUP_CONCAT(DISTINCT r.role_key ORDER BY FIELD(r.role_key, 'admin', 'developer', 'tutor', 'tutee', 'student') SEPARATOR ',') AS role_keys
@@ -349,6 +412,7 @@ public sealed class PalsDataStore
 
     public async Task<IReadOnlyList<SupportStaffAgent>> ListSupportAgentsAsync(CancellationToken cancellationToken)
     {
+        // Dummy accounts are filtered from support-staff eligibility.
         var accounts = await ListAccountSummariesAsync(cancellationToken);
         return accounts
             .Where(SupportTicketRules.IsEligibleStaff)
@@ -933,6 +997,7 @@ public sealed class PalsDataStore
         long userId,
         CancellationToken cancellationToken)
     {
+        // Dummy senders use learner-role ordering in conversation previews.
         var rows = await QueryAsync("""
             SELECT c.id, COALESCE(s.name, 'Direct message') AS subject,
                    COALESCE(ss.session_status, 'direct') AS session_status,
@@ -965,6 +1030,10 @@ public sealed class PalsDataStore
                   SELECT m.id
                   FROM messages m
                   WHERE m.conversation_id = c.id AND m.moderation_status = 'visible'
+                    AND NOT EXISTS (
+                        SELECT 1 FROM chat_message_user_archives hidden
+                        WHERE hidden.message_id = m.id AND hidden.user_id = @user
+                    )
                   ORDER BY m.id DESC
                   LIMIT 1
               )
@@ -993,6 +1062,7 @@ public sealed class PalsDataStore
         string query,
         CancellationToken cancellationToken)
     {
+        // Dummy accounts are excluded from learner-to-learner chat search.
         var rows = await QueryAsync("""
             SELECT DISTINCT u.id, u.display_name
             FROM users u
@@ -1022,6 +1092,7 @@ public sealed class PalsDataStore
         long studentUserId,
         CancellationToken cancellationToken)
     {
+        // Dummy accounts cannot be selected as students in direct chats.
         await using var connection = new MySqlConnection(connectionString);
         await connection.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -1133,6 +1204,7 @@ public sealed class PalsDataStore
         int limit,
         CancellationToken cancellationToken)
     {
+        // Dummy senders use learner-role ordering in message history.
         var rows = await QueryAsync("""
             SELECT m.id, m.client_message_id, m.conversation_id, m.sender_user_id,
                    u.display_name AS sender_name,
@@ -1147,11 +1219,16 @@ public sealed class PalsDataStore
             JOIN users u ON u.id = m.sender_user_id
             WHERE m.conversation_id = @conversation
               AND m.moderation_status = 'visible'
+              AND NOT EXISTS (
+                  SELECT 1 FROM chat_message_user_archives hidden
+                  WHERE hidden.message_id = m.id AND hidden.user_id = @viewer
+              )
               AND (@before IS NULL OR m.id < @before)
             ORDER BY m.id DESC
             LIMIT @limit
             """, cancellationToken,
-            ("@conversation", conversationId), ("@before", beforeMessageId), ("@limit", limit));
+            ("@conversation", conversationId), ("@viewer", viewerUserId),
+            ("@before", beforeMessageId), ("@limit", limit));
         var messages = rows.Select(ToChatMessage).Reverse().ToArray();
         if (messages.Length == 0) return messages;
 
@@ -1184,6 +1261,57 @@ public sealed class PalsDataStore
             Reactions = reactionsByMessage.GetValueOrDefault(message.Id, []),
         }).ToArray();
     }
+
+    public async Task<bool> HideChatMessageForUserAsync(
+        long messageId,
+        long userId,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = new MySqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var accessible = await QueryTransactionAsync(connection, transaction, """
+            SELECT m.id
+            FROM messages m
+            JOIN conversations c ON c.id = m.conversation_id AND c.archived_at IS NULL
+            JOIN conversation_members cm
+              ON cm.conversation_id = c.id AND cm.user_id = @user AND cm.left_at IS NULL
+            WHERE m.id = @message AND m.moderation_status = 'visible'
+            FOR UPDATE
+            """, cancellationToken, ("@message", messageId), ("@user", userId));
+        if (accessible.Count == 0)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return false;
+        }
+
+        await ExecuteTransactionAsync(connection, transaction, """
+            INSERT IGNORE INTO chat_message_user_archives (message_id, user_id)
+            VALUES (@message, @user)
+            """, cancellationToken, ("@message", messageId), ("@user", userId));
+        await transaction.CommitAsync(cancellationToken);
+        return true;
+    }
+
+    public Task<List<Dictionary<string, object?>>> ListUserArchivedChatMessagesAsync(
+        CancellationToken cancellationToken) =>
+        QueryAsync("""
+            SELECT archive.user_id AS archived_by_user_id,
+                   archive_user.display_name AS archived_by_name,
+                   m.id AS message_id, m.conversation_id, m.sender_user_id,
+                   sender.display_name AS sender_name, m.message_body, m.sent_at,
+                   archive.archived_at,
+                   COALESCE(subject.name, 'Direct message') AS subject
+            FROM chat_message_user_archives archive
+            JOIN users archive_user ON archive_user.id = archive.user_id
+            JOIN messages m ON m.id = archive.message_id
+            JOIN users sender ON sender.id = m.sender_user_id
+            JOIN conversations c ON c.id = m.conversation_id
+            LEFT JOIN study_sessions session ON session.id = c.study_session_id
+            LEFT JOIN subjects subject ON subject.id = session.subject_id
+            ORDER BY archive.archived_at DESC, m.id DESC
+            LIMIT 500
+            """, cancellationToken);
 
     public async Task<bool> ToggleChatMessageReactionAsync(
         long messageId,
@@ -1374,12 +1502,16 @@ public sealed class PalsDataStore
                    DATE_FORMAT(notice.maintenance_at_utc, '%Y-%m-%dT%H:%i:%s.%fZ') AS maintenance_at_utc,
                    DATE_FORMAT(notice.expires_at_utc, '%Y-%m-%dT%H:%i:%s.%fZ') AS expires_at_utc,
                    DATE_FORMAT(notice.published_at_utc, '%Y-%m-%dT%H:%i:%s.%fZ') AS published_at_utc,
-                   CASE WHEN notice.expires_at_utc > UTC_TIMESTAMP(3) THEN 'active' ELSE 'expired' END AS notice_status
+                   CASE
+                       WHEN notice.expires_at_utc <= UTC_TIMESTAMP(3) THEN 'post_maintenance'
+                       WHEN notice.maintenance_at_utc <= UTC_TIMESTAMP(3) THEN 'maintenance'
+                       ELSE 'pre_maintenance'
+                   END AS notice_status
             FROM maintenance_notices notice
             JOIN users author ON author.id = notice.author_user_id
             WHERE (@active_only = FALSE OR (
                 notice.published_at_utc <= UTC_TIMESTAMP(3)
-                AND notice.expires_at_utc > UTC_TIMESTAMP(3)
+                AND notice.expires_at_utc > UTC_TIMESTAMP(3) - INTERVAL 30 MINUTE
             ))
             ORDER BY notice.published_at_utc DESC, notice.id DESC
             LIMIT @limit
@@ -1397,7 +1529,11 @@ public sealed class PalsDataStore
                    DATE_FORMAT(notice.maintenance_at_utc, '%Y-%m-%dT%H:%i:%s.%fZ') AS maintenance_at_utc,
                    DATE_FORMAT(notice.expires_at_utc, '%Y-%m-%dT%H:%i:%s.%fZ') AS expires_at_utc,
                    DATE_FORMAT(notice.published_at_utc, '%Y-%m-%dT%H:%i:%s.%fZ') AS published_at_utc,
-                   CASE WHEN notice.expires_at_utc > UTC_TIMESTAMP(3) THEN 'active' ELSE 'expired' END AS notice_status
+                   CASE
+                       WHEN notice.expires_at_utc <= UTC_TIMESTAMP(3) THEN 'post_maintenance'
+                       WHEN notice.maintenance_at_utc <= UTC_TIMESTAMP(3) THEN 'maintenance'
+                       ELSE 'pre_maintenance'
+                   END AS notice_status
             FROM maintenance_notices notice
             JOIN users author ON author.id = notice.author_user_id
             WHERE notice.id = @id
@@ -1414,6 +1550,7 @@ public sealed class PalsDataStore
         SupportStaffAgent assignedStaff,
         CancellationToken cancellationToken)
     {
+        // Dummy accounts cannot be assigned as support staff.
         await using var connection = new MySqlConnection(connectionString);
         await connection.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
@@ -2800,6 +2937,7 @@ public sealed class PalsDataStore
         long userId,
         CancellationToken cancellationToken)
     {
+        // Developer account-management profiles carry the dummy-account flag.
         var account = await FindAccountSummaryAsync(userId, cancellationToken);
         if (account is null) return null;
 
@@ -3062,6 +3200,7 @@ public sealed class PalsDataStore
 
     public async Task<PalsUser?> FindActiveDummyByEmailAsync(string email, CancellationToken cancellationToken)
     {
+        // Dummy sign-in lookup accepts only active, unexpired dummy accounts.
         if (!email.StartsWith("dummy.", StringComparison.OrdinalIgnoreCase)) return null;
         var rows = await QueryAsync("""
             SELECT u.id, u.email, u.display_name, u.account_status, u.school_id,
@@ -3088,6 +3227,7 @@ public sealed class PalsDataStore
         IReadOnlyList<string> roles,
         CancellationToken cancellationToken)
     {
+        // Creates a short-lived dummy account with its requested test roles.
         var email = DummyAccountRules.EmailFromId(dummyId);
         var schoolId = $"02000{dummyId}";
         await using var connection = new MySqlConnection(connectionString);
@@ -3195,6 +3335,7 @@ public sealed class PalsDataStore
     public async Task<IReadOnlyList<DummyAccountSummary>> ListDummyAccountsAsync(
         CancellationToken cancellationToken)
     {
+        // Dummy-account administration listing includes each account's expiry status.
         var rows = await QueryAsync("""
             SELECT u.email, u.display_name, u.school_id, u.account_status,
                    u.created_at, u.dummy_expires_at,
@@ -3228,6 +3369,7 @@ public sealed class PalsDataStore
 
     public async Task<bool> RemoveDummyAccountAsync(string dummyId, CancellationToken cancellationToken)
     {
+        // Dummy removal revokes sessions and checks references before deleting the account.
         var email = DummyAccountRules.EmailFromId(dummyId);
         await using var connection = new MySqlConnection(connectionString);
         await connection.OpenAsync(cancellationToken);
@@ -3311,6 +3453,7 @@ public sealed class PalsDataStore
         CancellationToken cancellationToken,
         DateTimeOffset? accessExpiresAt = null)
     {
+        // Dummy accounts must never receive trusted privileged sessions.
         if (user.IsDummy || user.Role is not ("admin" or "developer"))
             throw new InvalidOperationException("Only a non-dummy privileged account can create a trusted admin session.");
         return CreateSessionAsync(
@@ -3335,6 +3478,7 @@ public sealed class PalsDataStore
             throw new InvalidOperationException("Temporary privileged access has expired.");
 
         var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48)).Replace("+", "-", StringComparison.Ordinal).Replace("/", "_", StringComparison.Ordinal).TrimEnd('=');
+        // Persist dummy identity and expiry with the shared session payload.
         var data = JsonSerializer.Serialize(new
         {
             user.Email,
@@ -3359,6 +3503,7 @@ public sealed class PalsDataStore
 
     public async Task<string> CreateDummySessionAsync(PalsUser user, CancellationToken cancellationToken)
     {
+        // Dummy sessions expire with the account and record the sign-in audit.
         if (!user.IsDummy || user.DummyExpiresAt is null)
             throw new InvalidOperationException("Only a live dummy account can create a dummy session.");
         var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(48))
@@ -4097,6 +4242,7 @@ public sealed class PalsDataStore
         return DummyAccountRules.DisplayNameFromEmail(email);
     }
 
+    // Restore dummy identity and expiry when materializing an account row.
     private static PalsUser ToPalsUser(IReadOnlyDictionary<string, object?> row) =>
         new(
             Convert.ToInt64(row["id"], System.Globalization.CultureInfo.InvariantCulture),

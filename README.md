@@ -1,132 +1,156 @@
 # PALs
 
-
 <div align="center">
-  <img src="bindoc/corefile/assets/somshi.svg" width="100%" />
+  <img src="bindoc/corefile/assets/somshi.svg" width="100%" alt="PALs" />
+<p><sub>A peer-assisted learning web application for STI College Cubao students.</sub></p>
+
+[![Liminal2468](https://img.shields.io/badge/GitHub-Liminal2468-181717?style=flat-square&logo=github)](https://github.com/Liminal2468)
+[![KeiNerokami](https://img.shields.io/badge/GitHub-KeiNerokami-181717?style=flat-square&logo=github)](https://github.com/KeiNerokami)
+
 </div>
-<p align="center"><sub>A Peer-Assisted Learning system web application for STI College Cubao's SHS student population.</sub></p>
 
-This is private contributed from STI College Cubao. Also to prevent Overflow in the main branch. <sub>if you require help with merging through git please refer to [Merge Branch](bindoc/merge-branch.md)</sub>
 
-The current application runs as two .NET services: DBSERV in [server/](server/)
-and the browser-facing HOST in [mentos/](mentos/). The archived implementations
-and historical documentation are preserved under [bindoc/](bindoc/).
+PALs was a private project, developed by students of ITM302 from STI College Cubao s.y 2025-2027. As a research project striving to create something that would make students socialize more and learn more, with other students thats shares the same intrests. This serves as open-source of our project, to allow future developers to improve, integrate, and/or use this WebApp to their own projects.
+
+
+## Project Overview
+
+> **What is Pals?**
+> PALs us a Peer-Assisted Learning system. It is a web application designed to help Senior High School students of STI College Cubao find tutors and study partners based on their academic needs, subjects, and availability. 
 
 > [!NOTE]
-> THIS PROJECT REQUIRES INTERNET ACCESS TO REACT THE DATABASE SERVER <sup>[1](bindoc/maindoc/notes/apmain-whatis.md)</sup>
+> This project may require internet access. See [What is DBMAIN?](bindoc/dbmain-whatis.md) for deployment connectivity details.
 
 > [!IMPORTANT]
-> The previous pals files are in [bindoc](bindoc/corefile)
+> Previous PALs implementations and project files are preserved in [bindoc/corefile](bindoc/corefile) as historical references.
 
-## Installation
+## Application architecture
 
-### Requirements
+The current application consists of two ASP.NET Core services:
 
-- Git
-- .NET SDK `10.0.400` or newer
-- MariaDB/MySQL access for database-backed features
-- Access to the private PALs repository
-- A private HOST-to-DBSERV shared key for local service-to-service requests
+| Project | Responsibility | Default local URL |
+|---|---|---|
+| [DBSERV](server/) | Authenticated API, database access, matching, sessions, chat, and administration | `http://127.0.0.1:8432` |
+| [Mentos HOST](mentos/) | Browser UI and same-origin API façade; forwards trusted requests to DBSERV | `http://127.0.0.1:8000` |
 
-### Build
+Mentos must be able to reach DBSERV. The browser talks to Mentos, not directly
+to the database. Active application code is C#/.NET 10; older Python and
+Node/Vite implementations in the archive are historical references.
 
+Current features include peer tutor/tutee discovery, learning requests and
+scheduled sessions, messaging and moderation, resources, feedback, support
+tickets, and administrator maintenance notices. Chat supports per-user message
+hiding with an administrator archive and a read-only peer profile view.
+Notification events have backend APIs; notification UI and push delivery are
+not currently included.
 
-To build the Linux x64 DBSERV executable locally, run:
+> [!NOTE]
+> For Tailscale setup and access requirements, see [What is APMAIN?](bindoc/apmain-whatis.md). For creating a feature branch, merging work, and the basic CI/CD process, see [Create a branch](bindoc/create-branch.md), [Merge a branch](bindoc/merge-branch.md), and [Basic CI/CD flow](bindoc/basic-cicdflow.md).
 
-```bash
-dotnet publish server/Palsys.Server.csproj -c Release -r linux-x64 --self-contained true -o server/publish -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None -p:DebugSymbols=false
-```
+> [!NOTE]
+> Tailscale is OPTIONAL. Another TLS-secured transport can be used between Mentos and DBSERV; Mentos does not connect directly to the database.
 
-Then make it executable with: `chmod 0755 server/publish/Palsys.Server`
+## Requirements
 
-To install the service using the current project location, run:
-```bash
-sudo ./server/install-service.sh
-```
+- Git and .NET SDK `10.0.400` or later
+- MariaDB/MySQL database access
+- Private HOST-to-DBSERV shared key for local service-to-service requests
 
-To run the published executable directly from any checkout location, run: `./server/run-published`
+## Quick start
 
-```bash
-git clone "PASTE_THE_REPOSITORY_CLONE_URL"
-cd REPOSITORY_FOLDER
-dotnet --version
-```
-
-Replace the clone URL and `REPOSITORY_FOLDER` with the URL and folder name for your checkout.
-
-The project has two separate ASP.NET Core applications. Start DBSERV before Mentos because the HOST forwards authenticated data requests to it.
-
-First configure and start DBSERV:
+Clone the repository using the URL provided by the project owner, then from
+the repository root prepare local configuration:
 
 ```bash
 cp server/config.example.yaml server/config.yaml
 cp server/.example.env server/.env
+cp mentos/config.example.yaml mentos/config.yaml
 cp mentos/.example.env mentos/.env
-# Edit server/config.yaml for non-secret settings.
-# Set DB_PASSWORD, HOST_SHARED_KEY, and a private SHARED_SECRET in server/.env.
+```
 
+Edit the local configuration:
+
+1. Set database connection values in `server/config.yaml`.
+2. Set `DB_PASSWORD`, `HOST_SHARED_KEY`, and `SHARED_SECRET` in
+   `server/.env`. Use a private random value for `SHARED_SECRET`.
+3. Set the same `HOST_SHARED_KEY` in `mentos/.env`.
+4. Set `DBSERV_URL` in `mentos/config.yaml` to the DBSERV origin. The default
+   is `http://127.0.0.1:8432`.
+
+Before using database-backed features, review
+[DBSERV database setup and schema guidance](server/database/DATABASE.md).
+Schema changes are not applied automatically; use a database administrator
+and follow the documented backup and migration procedure.
+
+Start DBSERV in one terminal:
+
+```bash
 cd server
 ./run
 ```
 
-DBSERV listens by default at `http://127.0.0.1:8432`. Apply the database schemas using a MariaDB administrator before testing persistent login, sessions, schedule, or feature data. The schema and least-privilege setup are documented in [`server/database/DATABASE.md`](server/database/DATABASE.md).
-
-In a second terminal, configure and start Mentos:
+Then start Mentos in a second terminal:
 
 ```bash
-cd REPOSITORY_FOLDER/mentos
-cp config.example.yaml config.yaml
-# Set HOST_SHARED_KEY in .env to match server/.env.
+cd mentos
 ./run
 ```
 
-Mentos listens by default at `http://127.0.0.1:8000/` and serves the frontend from `mentos/public/`. Press Ctrl-C in each terminal to stop the corresponding service.
-
-Keep `.env` files, `config.yaml` files, shared keys, database passwords, and Data Protection keys out of source control. Both applications read non-empty values from their local YAML file; omitted or blank values are ignored, and existing process environment values take precedence. `DB_PASSWORD` is deliberately ignored in YAML and must remain in `server/.env` or the process environment. On Windows, use WSL or run the equivalent `dotnet run` commands from [Running Mentos](bindoc/maindoc/notes/mentos-whatis.md).
-
-> [!NOTE]
-> For Tailscale setup and access requirements, see [What is APMAIN?](bindoc/maindoc/notes/apmain-whatis.md). For creating a feature branch, merging work, and the basic CI/CD process, see [Create a branch](bindoc/create-branch.md), [Merge a branch](bindoc/merge-branch.md), and [Basic CI/CD flow](bindoc/basic-cicdflow.md).
-
-
-> [!NOTE]
-> The Tailscale is OPTIONAL as any other TLS can also be used as a means of Secure Data transport without the `HOST` interacting with the database directly.
-
-**Notice**
-
-Upon version 2.0 to 3.0 the development transitioned to a new backend.
-
-### **Backend Stack**
-
-| Category             | Technology              |
-| -------------------- | ----------------------- |
-| Framework            | ASP.NET Core MVC (.NET) |
-| Programming Language | C#                      |
-| ORM                  | Entity Framework Core   |
-| Database             | MySQL, or other database|
-| Authentication       | ASP.NET Core Identity   |
-
-Some features remain under development. The active email-verification flow is
-implemented in C# in DBSERV and sends six-digit codes through AWS SES; the
-archived Python sender is only a historical reference, not part of the live
-login path.
+Open `http://127.0.0.1:8000/`. The DBSERV health endpoint is
+`http://127.0.0.1:8432/db/health`; Mentos health is
+`http://127.0.0.1:8000/api/v1/health`. Press Ctrl-C in each terminal to stop
+the service.
 
 > [!IMPORTANT]
-> PALs now runs as two ASP.NET Core applications; the archived Python and
-> Node/Vite instructions are no longer the way to start the current app. Use
-> the [.NET setup above](#installation): start DBSERV first, then Mentos in a
-> second terminal. The default local URLs are `http://127.0.0.1:8432` for
-> DBSERV and `http://127.0.0.1:8000` for Mentos.
+> PALs runs as two ASP.NET Core applications. Start DBSERV first, then Mentos in a second terminal. The default local URLs are `http://127.0.0.1:8432` for DBSERV and `http://127.0.0.1:8000` for Mentos.
 >
-> Before starting them, copy `server/config.example.yaml` to
-> `server/config.yaml`, `server/.example.env` to `server/.env`, and
-> `mentos/config.example.yaml` to `mentos/config.yaml`. Set database and
-> authentication secrets only in the ignored `.env` files; set the matching
-> HOST/DBSERV shared key on both applications. See [server setup](server/README.md)
-> and [Mentos setup](mentos/README.md) for all settings. Never copy production
-> secrets or production configuration into a local checkout.
+> Before starting them, copy the example YAML and `.env` files as shown above. Set database and authentication secrets only in the ignored `.env` files, and use the matching HOST/DBSERV shared key in both applications. See [DBSERV setup](server/README.md) and [Mentos setup](mentos/README.md) for all settings. Never copy production secrets or production configuration into a local checkout.
 
----
-**Current Contributors**
+## Build and test
 
-[![Liminal2468](https://img.shields.io/badge/GitHub-Liminal2468-181717?style=flat-square&logo=github)](https://github.com/Liminal2468)
-[![KeiNerokami](https://img.shields.io/badge/GitHub-KeiNerokami-181717?style=flat-square&logo=github)](https://github.com/KeiNerokami)
+Run the server and HOST test suite from the repository root:
+
+```bash
+dotnet test server-tests/MatchingAlgorithms.Tests.csproj
+```
+
+Publish a self-contained Linux x64 DBSERV build with:
+
+```bash
+dotnet publish server/Palsys.Server.csproj \
+  -c Release -r linux-x64 --self-contained true \
+  -p:PublishSingleFile=false -o /tmp/pals-server-publish
+```
+
+Publish Mentos for the installed .NET runtime with:
+
+```bash
+dotnet publish mentos/Mentos.Host.csproj \
+  -c Release -o /tmp/pals-mentos-publish
+```
+
+For production deployment, follow the reviewed
+[DBSERV and Mentos deployment procedure](bindoc/maindoc/notes/deploy.md).
+Do not install a production release directly from a development checkout.
+
+## Project documentation
+
+- [DBSERV setup, API, and database docs](server/README.md)
+- [Mentos setup and browser/API overview](mentos/README.md)
+- [DBSERV API reference](server/API.md)
+- [Database schema and migration guidance](server/database/DATABASE.md)
+- [Deployment procedure](bindoc/maindoc/notes/deploy.md)
+- [Basic CI/CD workflow](bindoc/basic-cicdflow.md)
+
+## Configuration and security
+
+Keep `.env` files, `config.yaml` files, passwords, shared keys, and
+Data Protection keys out of source control. Example configuration files are
+templates only; never copy production secrets into a local checkout. Blank or
+omitted YAML settings are ignored, and process environment values take
+precedence. `DB_PASSWORD`, `HOST_SHARED_KEY`, and `SHARED_SECRET` must be
+provided through the environment or ignored `.env` files, not YAML.
+
+Dummy accounts are for development and testing. Their sign-in and creation
+are controlled by `DUMMY_ACCOUNT` in DBSERV configuration; see
+[DBSERV setup documentation](server/README.md) for behavior and CLI commands.
