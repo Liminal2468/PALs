@@ -10,7 +10,7 @@ Mentos is the PALs HOST application, now initialized as an ASP.NET Core .NET
   Razor-rendered site pages and allowlisted PALs partials.
 - [`Program.cs`](Program.cs) configures MVC, session authentication, rate
   limiting, and static files.
-- [`Controllers/`](Controllers/) exposes the `/api/v1` frontend façade. Business
+- [`Controllers/`](Controllers/) exposes the `/api/v1` frontend facade. Business
   data is requested from DBSERV over the private `DBSERV_URL` connection and
   authenticated with `HOST_SHARED_KEY`.
 - [`Mentos.Host.csproj`](Mentos.Host.csproj) is the .NET project entrypoint.
